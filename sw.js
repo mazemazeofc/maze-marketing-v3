@@ -1,5 +1,5 @@
 /* Aktif hanya saat dibuka lewat http(s). Halaman dan data selalu diambil baru; gambar dan font dari cache. */
-const CACHE = 'maze-v3-21';
+const CACHE = 'maze-v3-22';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

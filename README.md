@@ -2,4 +2,4 @@
 
 Simulasi untuk mencoba fitur. Isian hanya tersimpan di browser masing-masing, tidak masuk ke Notion.
 
-Kata sandi untuk semua akun: `maze-preview`.
+Buka situsnya, tekan Masuk dengan Google, lalu pilih akun untuk mencoba. Admin Utama dikunci.

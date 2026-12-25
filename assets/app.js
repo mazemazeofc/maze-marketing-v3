@@ -9,6 +9,11 @@
   const { list, norm, num } = C;
   const PREVIEW_PASSWORD = 'maze-preview';
 
+  /* Versi yang dibagikan (data/share.js): login hanya lewat pilihan akun, dan Admin Utama dikunci sandi 6 angka.
+     Hanya kunci teracak yang ada di file. Ini penghalang untuk simulasi, bukan pengaman data; login asli diperiksa server. */
+  const SHARE = window.MAZE_SHARE || null;
+  let adminOpen = !SHARE;
+
   /* ---------- penyimpanan di perangkat ---------- */
   const store = {
     get(k, d) { try { const v = localStorage.getItem('mazev3.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -40,6 +45,7 @@
   function refresh() {
     const users = allUsers();
     if (me) me = users.find(u => u.id === me.id && u.active) || null;
+    if (me && me.role === 'admin' && !adminOpen) { me = user = null; store.del('session'); }
     if (user) user = users.find(u => u.id === user.id) || me;
     if (!me) user = null;
     const all = withPhoto(V.withStatus([...V.extraRows(), ...SRC.rows]));
@@ -218,8 +224,41 @@
   addEventListener('scroll', lift, { passive: true });
 
   /* ---------- login ---------- */
+  const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+  const bytes = h => new Uint8Array((String(h).match(/../g) || []).map(x => parseInt(x, 16)));
+  async function adminKey(pass) {
+    const a = SHARE.admin, k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
+    return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(a.salt), iterations: a.iter }, k, 256));
+  }
+  const keyFits = async key => !!(key && SHARE.admin && hex(await crypto.subtle.digest('SHA-256', bytes(key))) === SHARE.admin.hash);
+  let trying = false;
+  async function openAdmin(f) {
+    if (trying) return;
+    const b = $('button[type=submit]', sheet), err = $('#adminErr'), u = allUsers().find(x => x.id === f.dataset.id && x.role === 'admin'); if (!u) return;
+    if (!/^\d{6}$/.test(f.password.value)) { err.textContent = 'Sandi terdiri dari 6 angka.'; err.hidden = false; return; }
+    trying = true; b.disabled = true; b.textContent = 'Memeriksa'; err.hidden = true;
+    let key = '', ok = false, t = 'Sandi salah.';
+    try { key = await adminKey(f.password.value); ok = await keyFits(key); } catch { t = 'Browser ini tidak bisa memeriksa sandi. Coba Chrome atau Edge terbaru.'; }
+    trying = false; b.disabled = false; b.textContent = 'Masuk';
+    if (!f.isConnected || !sheet.open) return;
+    if (!ok) { err.textContent = t; err.hidden = false; f.password.select(); return; }
+    adminOpen = true; store.set('adminkey', key); closeDialog(() => enter(u));
+  }
+  function sheetAdmin(u) {
+    if (!SHARE.admin) return openSheet('Admin Utama', '<p>Akun ini dikunci di versi simulasi. Silakan pilih akun lain untuk mencoba.</p>', '<button type="button" class="btn p" data-act="google">Pilih akun lain</button>');
+    openSheet('Admin Utama', `<p class="muted">Akun ini dikunci. Masukkan sandi 6 angka.</p><form id="adminForm" data-id="${esc(u.id)}" novalidate><div class="fld"><label for="pw">Sandi</label><div class="pw"><input class="inp" id="pw" name="password" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"><button type="button" class="ib" data-act="eye" aria-label="Tampilkan sandi">${icon('eye')}</button></div><p class="err" id="adminErr" role="alert" hidden></p></div></form>`,
+      '<button type="button" class="btn" data-act="google">Pilih akun lain</button><button type="submit" form="adminForm" class="btn p">Masuk</button>');
+    $('#pw').focus();
+  }
   function viewLogin(msg = '', email = '') {
     document.body.classList.remove('in');
+    if (SHARE) {
+      app.innerHTML = `<div class="login"><div class="brand"><img src="media/logo-white.png" alt="MAZE MAZE"></div>
+      <main class="sheet-login" id="main" tabindex="-1" style="margin:0"><h1>Marketing tools</h1><p class="muted">Mode simulasi, pilih akun untuk mencoba.</p>
+      <button type="button" class="btn p full" style="margin-top:22px" data-act="google">${icon('google')}Masuk dengan Google</button>
+      <div class="banner">${icon('info')}<span>Ini bukan login Google sungguhan. Isian hanya tersimpan di browser ini.</span></div></main></div>`;
+      return;
+    }
     app.innerHTML = `<div class="login"><div class="brand"><img src="media/logo-white.png" alt="MAZE MAZE"></div>
       <main class="sheet-login" id="main" tabindex="-1" style="margin:0"><h1>Marketing tools</h1><p class="muted">Masuk dengan email yang sudah ditunjuk.</p>
       <form id="login" novalidate>
@@ -233,6 +272,7 @@
       <div class="banner">${icon('info')}<span>Mode preview. Jangan masukkan kata sandi asli. Pakai: <b>${PREVIEW_PASSWORD}</b></span></div></main></div>`;
   }
   function tryLogin(email, pass) {
+    if (SHARE) return;
     const r = C.checkLogin(allUsers(), email);
     if (r.error) return viewLogin(r.error, email);
     if (pass !== PREVIEW_PASSWORD) return viewLogin(`Kata sandi salah. Untuk preview, pakai ${PREVIEW_PASSWORD}.`, email);
@@ -241,6 +281,11 @@
   function enter(u) { clearWork(); signIn(u); if (location.hash === '#/home') render(); else go('/home'); }
   function sheetGoogle() {
     const us = allUsers().filter(u => u.active);
+    if (SHARE) {
+      const row = u => `<button type="button" class="row" data-act="as" data-id="${esc(u.id)}">${face(u, 'ph')}<span class="g"><b>${esc(C.titleCase(u.name))}</b><small>${esc(areaText(u.area))}</small></span>${icon(u.role === 'admin' ? 'lock' : 'chevron-right')}</button>`;
+      const groups = ['PIC Area', 'SPG', 'Finance', 'Logistik', 'Manager', 'Nasional', 'Admin Utama'].map(g => [g, us.filter(u => groupOf(u) === g)]).filter(([, a]) => a.length);
+      return openSheet('Pilih akun', `<p class="muted small">Mode simulasi, pilih akun untuk mencoba.</p>${groups.map(([g, a]) => `<h3>${g}</h3>${a.map(row).join('')}`).join('')}`);
+    }
     const userRow = u => `<button type="button" class="row" data-act="as" data-id="${esc(u.id)}">${face(u, 'ph')}<span class="g"><b>${esc(u.name)}</b><small>${esc(u.email)}</small></span><span class="tag">${esc(areaText(u.area))}</span></button>`, group = r => `<h3>${C.ROLES[r].label}</h3>` + us.filter(u => u.role === r).map(userRow).join('');
     const team = (t, on) => { const a = us.filter(u => u.role === 'nasional' && on(C.teamOf(u))); return a.length ? `<h3>${t}</h3>` + a.map(userRow).join('') : ''; };
     openSheet('Simulasi login Google', `<p class="muted small">Login Google asli baru aktif setelah server terpasang. Untuk preview, pilih akun yang ingin dicoba.</p>${group('admin')}${Object.keys(C.TEAMS).map(t => team(t, x => x === t)).join('')}${team('Nasional', x => !x)}${group('pic')}${group('spg')}`);
@@ -968,7 +1013,7 @@
     close: () => closeDialog(),
     leave() { const f = leaving; leaving = null; closeDialog(f); },
     google: sheetGoogle,
-    as(el) { const u = allUsers().find(x => x.id === el.dataset.id); closeDialog(() => enter(u)); },
+    as(el) { const u = allUsers().find(x => x.id === el.dataset.id); if (!u) return; if (u.role === 'admin' && !adminOpen) return sheetAdmin(u); closeDialog(() => enter(u)); },
     cancelform(el) {
       const d = current(); if (!d || !d.dirty) return ACT.cancelform2(el);
       openSheet('Batalkan isian ini?', '<p>Isian yang sudah ditulis akan dihapus dan tidak dikirim.</p>', `<button type="button" class="btn" data-act="close">Kembali mengisi</button><button type="button" class="btn p" data-act="cancelform2" data-to="${esc(el.dataset.to)}">Ya, batalkan</button>`);
@@ -980,7 +1025,7 @@
     eye(el) { const p = $('#pw'), on = p.type === 'password'; p.type = on ? 'text' : 'password'; el.innerHTML = icon(on ? 'eye-off' : 'eye'); el.setAttribute('aria-label', on ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'); },
     forgot: () => openSheet('Lupa kata sandi', '<p>Hubungi Admin Utama untuk membuat kata sandi baru. Anda juga bisa masuk dengan Google memakai email yang sama.</p>', ext('https://wa.me/6281280280147', 'Hubungi via WhatsApp', 'whatsapp', 'p')),
     logout: () => openSheet('Keluar dari aplikasi?', '<p>Isian form yang belum dikirim akan hilang.</p>', '<button type="button" class="btn" data-act="close">Batal</button><button type="button" class="btn p" data-act="logout2">Keluar</button>'),
-    logout2: () => closeDialog(() => { N.signOut(me.id); me = user = null; store.del('session'); clearWork(); refresh(); if (location.hash === '#/login') render(); else hop('/login'); }),
+    logout2: () => closeDialog(() => { N.signOut(me.id); me = user = null; store.del('session'); if (SHARE) { adminOpen = false; store.del('adminkey'); } clearWork(); refresh(); if (location.hash === '#/login') render(); else hop('/login'); }),
     zoom(el) { const all = $$('[data-act="zoom"]', el.closest('.ex') || el.parentElement).map(x => ({ src: $('img', x).currentSrc || x.dataset.src, alt: x.dataset.alt, el: x })); openImages(all, Math.max(0, all.findIndex(x => x.el === el))); },
     zoomin() { if (!panned) zoomTo(scale > 1 ? 1 : 2.1); panned = false; },
     img(el) { gi = (gi + Number(el.dataset.d) + gallery.length) % gallery.length; drawImage(); $(`[data-act="img"][data-d="${el.dataset.d}"]`, lb).focus(); },
@@ -1028,7 +1073,7 @@
     lbzoom(el) { const d = Number(el.dataset.d); zoomTo(d ? scale + d : 1); },
     lbto(el) { const to = el.dataset.to; closeDialog(() => go(to)); },
     stopview() { const p = pendingForm(); if (p) return askLeave(p, () => ACT.stopview()); user = me; clearWork(); refresh(); if (location.hash === '#/admin/users') render(); else go('/admin/users'); },
-    viewas(el) { const u = allUsers().find(x => x.id === el.dataset.id); closeDialog(() => { user = u; clearWork(); refresh(); go('/home'); }); },
+    viewas(el) { if (!me || me.role !== 'admin') return; const u = allUsers().find(x => x.id === el.dataset.id); closeDialog(() => { user = u; clearWork(); refresh(); go('/home'); }); },
     user: el => sheetUser(allUsers().find(u => u.id === el.dataset.id)),
     online(el) { const v = el.dataset.v; ui.users.on = v; $('#results').innerHTML = userRows(); $(`[data-act="online"][data-v="${v}"]`).focus({ preventScroll: true }); },
     adduser: () => sheetUser(null),
@@ -1051,6 +1096,7 @@
     e.preventDefault(); const f = e.target;
     if (f.id === 'askForm') return;
     if (f.id === 'login') return tryLogin(f.email.value, f.password.value);
+    if (f.id === 'adminForm') return openAdmin(f);
     if (f.id === 'step') return submitStep();
     if (f.id === 'userForm') {
       const data = new FormData(f), next = { role: data.get('role'), area: data.getAll('area'), active: data.has('active') }, id = f.dataset.id, fail = t => { const el = $('#userErr'); el.textContent = t; el.hidden = false; };
@@ -1103,8 +1149,8 @@
   function applyTheme() { const t = store.get('theme', 'dark'); document.documentElement.dataset.theme = t; $('meta[name=theme-color]').content = t === 'light' ? '#f3f0ea' : '#0b0a0f'; }
   applyTheme();
   refresh();
-  const saved = store.get('session', null); if (saved) { me = user = allUsers().find(u => u.id === saved && u.active) || null; refresh(); }
-  N.beat(); render();
+  const begin = () => { const saved = store.get('session', null); if (saved) { me = user = allUsers().find(u => u.id === saved && u.active) || null; refresh(); } N.beat(); render(); };
+  if (SHARE) keyFits(store.get('adminkey', null)).catch(() => false).then(ok => { adminOpen = ok; begin(); }); else begin();
   if ('serviceWorker' in navigator && /^http/.test(location.protocol)) {
     const m = document.createElement('link'); m.rel = 'manifest'; m.href = 'manifest.webmanifest'; document.head.append(m);
     navigator.serviceWorker.register('sw.js').catch(() => {});
