@@ -56,7 +56,7 @@
     admin: ['home', 'memo', 'event', 'kerja'],
     nasional: ['home', 'memo', 'event', 'kerja'],
     pic: ['home', 'memo', 'event', 'spg'],
-    spg: ['home', 'absensi', 'kerja', 'event']
+    spg: ['home', 'absensi', 'event', 'kerja'] /* selama SPG bertugas, tombol tengah menjadi kamera */
   };
   /* Halaman yang tidak boleh dimatikan admin, supaya tidak ada akun yang terkunci. */
   const FIXED_PAGES = ['home', 'setting', 'admin'];

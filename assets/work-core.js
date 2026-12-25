@@ -189,8 +189,8 @@
   function journeySheets(js, pics, from, to) {
     const rows = [...js].sort((a, b) => (a.tgl < b.tgl ? -1 : a.tgl > b.tgl ? 1 : a.pic.localeCompare(b.pic)));
     return [
-      { name: 'Rincian', title: 'JOURNEY PLAN PIC AREA', sub: `Periode ${rangeText([from, to])}`, heads: [['No', 6], ['Tanggal rencana', 15], ['Hari', 10], ['PIC Area', 24], ['Jenis kegiatan', 19], ['Outlet', 28], ['Area / kota', 20], ['Keterangan rencana', 40], ['Status', 20], ['Tanggal kunjungan', 15], ['Keterangan kunjungan', 40], ['Outlet baru ditemukan', 30], ['Status outlet', 18], ['Alasan tidak terealisasi', 34]],
-        rows: rows.map((j, i) => [i + 1, { d: j.tgl }, dayName(j.tgl), j.pic, j.jenis, j.outlet || '', j.lokasi || '', j.ket, { t: JSTATE[journeyState(j)][0], c: journeyState(j) }, j.tglReal ? { d: j.tglReal } : '', j.hasil || '', list(j.temuan).map(t => t.nama).join(', '), j.status || '', j.alasan || '']) },
+      { name: 'Rincian', title: 'JOURNEY PLAN PIC AREA', sub: `Periode ${rangeText([from, to])}`, heads: [['No', 6], ['Tanggal rencana', 15], ['Hari', 10], ['PIC Area', 24], ['Jenis kegiatan', 19], ['Outlet', 28], ['Area / kota', 20], ['Keterangan rencana', 40], ['Status', 20], ['Tanggal kunjungan', 15], ['Keterangan kunjungan', 40], ['Outlet baru ditemukan', 30], ['Status outlet', 18], ['Alasan tidak terealisasi', 34], ['Lokasi foto (Google Maps)', 44]],
+        rows: rows.map((j, i) => [i + 1, { d: j.tgl }, dayName(j.tgl), j.pic, j.jenis, j.outlet || '', j.lokasi || '', j.ket, { t: JSTATE[journeyState(j)][0], c: journeyState(j) }, j.tglReal ? { d: j.tglReal } : '', j.hasil || '', list(j.temuan).map(t => t.nama).join(', '), j.status || '', j.alasan || '', j.gps ? { url: mapsUrl(j.gps), text: 'Buka Google Maps' } : '']) },
       { name: 'Rekap per PIC', title: 'REKAP REALISASI PER PIC', sub: `Periode ${rangeText([from, to])}`, heads: [['PIC Area', 28], ['Rencana', 12], ['Terealisasi', 14], ['Tidak terealisasi', 18], ['Belum dilaporkan', 18], ['Masih direncanakan', 20], ['Realisasi %', 13]],
         rows: pics.map((p, i) => { const s = journeyStat(js.filter(j => norm(j.pic) === norm(p))), n = i + 5; return [p, s.total, s.ya, s.tidak, s.lewat, s.rencana, { f: `IF(B${n}>0,C${n}/B${n},0)`, v: s.total ? s.ya / s.total : 0, pct: 1 }]; }) }
     ];
@@ -325,6 +325,12 @@
 
   /* ---------- yang perlu dikerjakan akun ini ---------- */
   const recentIso = () => new Date(Date.now() - 14 * 864e5).toISOString();
+  /* Persetujuan yang menunggu Benny, Andreas, atau Head Office; dipakai balon di pojok kanan bawah. */
+  function urgent(S, u) {
+    if (!approver(u)) return [];
+    return [...S.statusReq.filter(q => openKeys(u, q).length).map(() => '/spg/status'), ...S.memos.filter(m => openKeys(u, m).length).map(m => '/memo/' + m.id),
+      ...S.klaim.filter(k => openKeys(u, k).length).map(k => '/klaim/' + k.id), ...(posmApprover(u) ? S.posmReq.filter(r => r.state === 'tunggu' && r.baru).map(() => '/posm/ajuan') : [])];
+  }
   function todo(S, u, seen) {
     const out = [], add = (icon, title, text, to, tone, at, who) => out.push({ icon, title, text, to, tone, at: at || '', who: who || '' });
     if (approver(u) || isAdmin(u)) {
@@ -384,10 +390,12 @@
     return REPORT_ORDER.map(p => { const awal = num((a.stok || {})[p]), akhir = a.stokAkhir ? num(a.stokAkhir[p]) : awal - num(sold[p]); return { p, harga: num((a.harga || {})[p]), awal, akhir, cup: num((a.sampling || {})[p]), jual: num(sold[p]), selisih: a.stokAkhir ? awal - num(sold[p]) - akhir : 0 }; });
   }
   /* Teks mengikuti contoh laporan yang selama ini dikirim SPG. Angka nol dikosongkan. */
+  /* Titik GPS saat foto diambil, dibuka di Google Maps. */
+  const mapsUrl = g => `https://www.google.com/maps/search/?api=1&query=${g.lat},${g.lng}`;
   function reportText(S, a, end, ba, leader) {
     const rows = reportRows(S, a), n = x => (x ? x + ' ' : ' '), part = (title, f) => [title, '', ...rows.map(r => `* ${reportName(r.p)} : ${f(r)}`), ''];
     const total = rows.reduce((t, r) => t + r.jual, 0), [y, m, d] = a.tgl.split('-'), ket = end ? a.catatan : a.ket;
-    return [end ? 'END OF REPORT' : 'START REPORT', '', `Nama Lokasi: ${a.outlet}`, `Tanggal : ${d}/${m}/${y.slice(2)}`, `Nama BA : ${ba}`, `Team Leader : ${leader}`, `Activity: ${a.activity || 'Reguler duty'}`, `TOTAL KONSUMEN : ${end ? n(num(a.konsumen)) : ' '}org`, '',
+    return [end ? 'END OF REPORT' : 'START REPORT', '', `Nama Lokasi: ${a.outlet}`, ...((g => (g ? [`Google Maps: ${mapsUrl(g)}`] : []))((a.gps || {})[end ? 'keluar' : 'masuk'])), `Tanggal : ${d}/${m}/${y.slice(2)}`, `Nama BA : ${ba}`, `Team Leader : ${leader}`, `Activity: ${a.activity || 'Reguler duty'}`, `TOTAL KONSUMEN : ${end ? n(num(a.konsumen)) : ' '}org`, '',
       ...part('Detail PRICE :', r => 'Rp ' + (r.harga ? r.harga.toLocaleString('id-ID') : '')), 'COMPETITOR ACTIVITY', `* ${(end && a.kompetitor) || ''}`, '', '============================', '', 'REPORT', '',
       ...part('STOK PRODUCT', r => n(end ? r.akhir : r.awal) + 'botol'), ...part('TOTAL SAMPLING', r => n(end ? r.cup : 0) + 'cup'), ...part('DETAIL SALES OUT', r => n(end ? r.jual : 0) + 'botol'), `* TOTAL SALES OUT : ${n(end ? total : 0)}botol`, ...(ket ? ['', `Keterangan : ${ket}`] : [])].join('\n');
   }
@@ -711,5 +719,5 @@
     return upgrade(W, spgRows);
   }
 
-  return { IZIN, izinState, izinAt, daysOf, hadirBulan, KSTATE, klaimState, klaimSum, klaimItems, klaimError, klaimStat, klaimSheets, ownKlaim, canTransfer, JENIS, AREA_BARU, JSTATE, journeyState, journeyStat, journeySheets, weekOf, weeksDue, addDays, POLA, HARI, slotDays, rangeText, expandJadwal, jadwalOf, nextSlot, baseOutlets, packWork, openWork, isAdmin, openKeys, canTarget, canOutlet, SPG_STATUS, spgStatus, canPropose, applyStatus, lastAt, posmApprover, docLink, docName, KONTRAK, contractOf, contractReady, REPORT_ORDER, reportRows, reportText, upgrade, CFG, APPROVER_NAMES, BOTTLE_COLS, STATE, approver, isFinance, isLogistik, isOffice, memoState, stampText, ownMemo, canSeeMemo, seesFinance, bottleValue, actualValue, finDone, decide, monthName, periodeText, nextMemoNo, memoSheets, memoRow, memoEvent, scope, todo, salesStat, openShift, stockNow, monthOf, PROVINSI, seed };
+  return { mapsUrl, urgent, IZIN, izinState, izinAt, daysOf, hadirBulan, KSTATE, klaimState, klaimSum, klaimItems, klaimError, klaimStat, klaimSheets, ownKlaim, canTransfer, JENIS, AREA_BARU, JSTATE, journeyState, journeyStat, journeySheets, weekOf, weeksDue, addDays, POLA, HARI, slotDays, rangeText, expandJadwal, jadwalOf, nextSlot, baseOutlets, packWork, openWork, isAdmin, openKeys, canTarget, canOutlet, SPG_STATUS, spgStatus, canPropose, applyStatus, lastAt, posmApprover, docLink, docName, KONTRAK, contractOf, contractReady, REPORT_ORDER, reportRows, reportText, upgrade, CFG, APPROVER_NAMES, BOTTLE_COLS, STATE, approver, isFinance, isLogistik, isOffice, memoState, stampText, ownMemo, canSeeMemo, seesFinance, bottleValue, actualValue, finDone, decide, monthName, periodeText, nextMemoNo, memoSheets, memoRow, memoEvent, scope, todo, salesStat, openShift, stockNow, monthOf, PROVINSI, seed };
 });

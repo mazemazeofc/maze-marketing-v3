@@ -50,7 +50,7 @@
     if (!me) user = null;
     const all = withPhoto(V.withStatus([...V.extraRows(), ...SRC.rows]));
     rows = C.scopeRows(all, user); staff = C.mergeStaff(rows); dir = C.directory(all, user);
-    pages = user ? C.pagesFor(user.role, settings.hidden) : [];
+    pages = user ? C.pagesFor(user.role, settings.hidden).filter(p => p !== 'news' || user.role === 'admin' || N.any()) : [];
     V.rescope();
   }
   /* Halaman Memo Recon, PoSM, dan kerja SPG ada di work.js. */
@@ -61,7 +61,7 @@
   });
   const N = window.MAZE_NEWS_VIEWS({
     $, $$, esc, icon, store, fmt: (a, b) => fmt(a, b), shell: o => shell(o), addBtn: (...a) => addBtn(...a), toast: t => toast(t), empty: (...a) => empty(...a), zoom: (...a) => zoom(...a), viewMissing: () => viewMissing(), redraw: () => redraw(), openSheet: (...a) => openSheet(...a), closeDialog: f => closeDialog(f),
-    bento: (...a) => bento(...a), tile: (...a) => tile(...a), shrink: (f, m) => V.shrink(f, m), back: to => ACT.back({ dataset: { to } }), leave: () => closeFly(), stale: () => { pageHash = ''; }, tick: () => tick(), get user() { return user; }, get me() { return me; }
+    bento: (...a) => bento(...a), tile: (...a) => tile(...a), shrink: (f, m) => V.shrink(f, m), back: to => ACT.back({ dataset: { to } }), leave: () => closeFly(), refresh: () => refresh(), stale: () => { pageHash = ''; }, tick: () => tick(), get user() { return user; }, get me() { return me; }
   });
   if (settings.notice && N.adopt(settings.notice)) { settings.notice = ''; saveSettings(); }
   function clearWork() { [ui, drafts, scrolls].forEach(o => Object.keys(o).forEach(k => delete o[k])); }
@@ -113,7 +113,7 @@
   }, true);
 
   /* ---------- lembar bawah dan pratinjau gambar; tombol Kembali Android menutupnya ---------- */
-  const sheet = $('#sheet'), lb = $('#lb');
+  const sheet = $('#sheet'), lb = $('#lb'), cam = $('#cam');
   let afterClose = null;
   /* Hanya klik yang dimulai dan berakhir di luar kotak yang menutup modal. */
   function onOutside(d, close) {
@@ -127,10 +127,10 @@
     openDialog(sheet);
   }
   function closeDialog(then) { afterClose = then || null; if (history.state && history.state.dialog) history.back(); else { closeAll(); runAfter(); } }
-  const closeAll = () => [sheet, lb].forEach(d => d.open && d.close());
+  const closeAll = () => [sheet, lb, cam].forEach(d => d.open && d.close());
   const runAfter = () => { const f = afterClose; afterClose = null; if (f) f(); };
-  window.addEventListener('popstate', () => { if (sheet.open || lb.open) { closeAll(); runAfter(); } });
-  [sheet, lb].forEach(d => {
+  window.addEventListener('popstate', () => { if (sheet.open || lb.open || cam.open) { closeAll(); runAfter(); } });
+  [sheet, lb, cam].forEach(d => {
     d.addEventListener('cancel', e => { e.preventDefault(); closeDialog(); });
   });
   onOutside(sheet, () => closeDialog()); lb.addEventListener('click', e => { if (e.target === lb) closeDialog(); });
@@ -163,6 +163,62 @@
   addEventListener('pointerup', () => { grab = null; });
   lb.addEventListener('touchstart', e => { touch = scale === 1 && e.touches.length === 1 && e.target.closest('.z') ? e.touches[0] : null; }, { passive: true });
   lb.addEventListener('touchend', e => { if (!touch) return; const t = e.changedTouches[0], x = t.clientX - touch.clientX; if (Math.abs(x) > 50 && Math.abs(x) > Math.abs(t.clientY - touch.clientY)) turn(x < 0 ? 1 : -1); touch = null; }, { passive: true });
+
+  /* ---------- kamera di dalam aplikasi ---------- */
+  /* Foto langsung dipakai begitu tombol ditekan, tanpa layar "Coba lagi / OK" milik kamera bawaan HP. Hasilnya selalu 4:5.
+   * Kamera browser hanya menyala di https, localhost, atau file yang diizinkan pengguna; jika tidak bisa, kamera bawaan HP dipakai. */
+  const SHOT = { w: 1080, h: 1350 };
+  /* Lokasi foto diambil dari GPS perangkat saat tombol ditekan, tidak pernah ditebak dari alamat outlet.
+   * GPS mulai mencari sejak kamera dibuka; setelah foto, ditunggu paling lama 12 detik sampai akurasinya 30 meter atau lebih baik. */
+  const geo = { id: null, fixes: [], wait: 0, off: '' };
+  function geoStart() {
+    if (geo.id != null) return; geo.off = ''; if (!navigator.geolocation) { geo.off = 'x'; return; }
+    geo.id = navigator.geolocation.watchPosition(p => { geo.off = ''; geo.fixes = [...geo.fixes.slice(-20), { lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6), acc: Math.round(p.coords.accuracy), at: new Date().toISOString() }]; geoText(); },
+      e => { if (e.code === 1) geo.off = 'x'; geoText(); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  }
+  function geoStop() { if (cam.open || geo.wait) return; if (geo.id != null) navigator.geolocation.clearWatch(geo.id); geo.id = null; geo.fixes = []; }
+  const bestFix = since => geo.fixes.filter(f => Date.parse(f.at) >= since).sort((a, b) => a.acc - b.acc)[0] || null;
+  const geoText = () => { const el = $('.gst', cam), f = bestFix(Date.now() - 15e3); if (el) el.innerHTML = icon('map-pin') + (f ? `Lokasi ±${f.acc} m` : geo.off ? 'Lokasi tidak aktif' : 'Mencari lokasi'); };
+  function takeFix(at) {
+    geoStart(); geo.wait++; const since = +at - 15e3, end = Date.now() + 12e3;
+    return new Promise(ok => { const look = () => { const f = bestFix(since); if ((f && f.acc <= 30) || geo.off || Date.now() > end) { geo.wait--; ok(f); geoStop(); } else setTimeout(look, 250); }; look(); });
+  }
+  let stream = null, shotFor = null, camTick = 0, camRun = 0;
+  function stopCam() { camRun++; clearInterval(camTick); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; }
+  cam.addEventListener('close', () => { stopCam(); cam.innerHTML = ''; geoStop(); });
+  function openCam(title, info, done) {
+    shotFor = { info, done };
+    cam.innerHTML = `<div class="top"><b>${esc(title)}</b><button type="button" class="ib" data-act="close" aria-label="Tutup kamera">${icon('x')}</button></div>
+      <div class="cv"><video playsinline muted autoplay></video><canvas width="${SHOT.w}" height="${SHOT.h}" aria-hidden="true"></canvas><div class="cmsg" role="status">Menyalakan kamera</div></div>
+      <div class="cb"><span class="gst"></span><button type="button" class="shut" data-act="snap" aria-label="Ambil foto" disabled></button><button type="button" class="ib" data-act="flipcam" aria-label="Ganti kamera depan atau belakang">${icon('refresh-cw')}</button></div>`;
+    openDialog(cam); geoStart(); geoText(); startCam(); previewStamp(); camTick = setInterval(previewStamp, 5000);
+  }
+  function previewStamp() { const c = $('canvas', cam); if (!c) return; const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); V.stampOn(g, c.width, c.height, { ...shotFor.info, at: new Date() }); }
+  async function startCam() {
+    const face = store.get('camface', 'environment'), v = $('video', cam), msg = $('.cmsg', cam), run = ++camRun; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; $('.shut', cam).disabled = true;
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: face, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+      if (run !== camRun || !cam.open) return s.getTracks().forEach(t => t.stop());
+      stream = s; v.srcObject = s; const real = s.getVideoTracks()[0].getSettings().facingMode; v.classList.toggle('mir', (real || face) === 'user'); await v.play(); msg.hidden = true; $('.shut', cam).disabled = false;
+    } catch {
+      if (run !== camRun || !cam.open) return; msg.hidden = false;
+      msg.innerHTML = `<p>Kamera tidak bisa dibuka di sini. Izinkan akses kamera di browser, atau pakai kamera HP.</p><label class="btn p">${icon('camera')}Buka kamera HP<input class="sr" type="file" id="camfile" accept="image/*" capture="environment"></label>`;
+    }
+  }
+  function snap() {
+    const v = $('video', cam); if (!stream || !v.videoWidth) return; const at = new Date(), k = Math.max(SHOT.w / v.videoWidth, SHOT.h / v.videoHeight), w = v.videoWidth * k, h = v.videoHeight * k, c = document.createElement('canvas');
+    c.width = SHOT.w; c.height = SHOT.h; c.getContext('2d').drawImage(v, (SHOT.w - w) / 2, (SHOT.h - h) / 2, w, h); $('.shut', cam).disabled = true; if (navigator.vibrate) navigator.vibrate(40);
+    c.toBlob(b => camDone(new File([b], 'foto.jpg', { type: 'image/jpeg' }), at), 'image/jpeg', 0.92);
+  }
+  function camDone(file, at) { const f = shotFor && shotFor.done; if (!f || !cam.open) return; shotFor = null; const gps = takeFix(at); closeDialog(() => f(file, at, gps)); }
+  const stampField = (d, k) => C.stepsOf(C.FORMS[d.id], d.v).flatMap(s => s.fields).find(f => f.k === k);
+  const putStamp = (d, k, file, at = new Date(), gps = takeFix(at)) => V.onFile(stampField(d, k), d, file, at).then(f => { f.gps = gps; gps.then(g => { f.fix = g; const el = $('#gps-' + k); if (el && d.v[k] && d.v[k].gps === gps) el.innerHTML = V.gpsForm(d.v[k]); }); d.v[k] = f; d.dirty = 1; delete d.errors[k]; }, () => { toast('File ini bukan foto yang bisa dibaca'); throw new Error('foto'); });
+  const camField = (d, k) => openCam(stampField(d, k).label, V.stampInfo(stampField(d, k), d), (file, at, gps) => putStamp(d, k, file, at, gps).then(() => redraw(`[data-act="cam"][data-k="${k}"]`), () => {}));
+  /* Tombol kamera di tengah menu SPG: foto dahulu, lalu isian penjualan terbuka dengan foto yang sudah terisi. */
+  function quickSale() {
+    const d = draftOf('jual'); d.id = 'jual';
+    openCam('Foto penjualan', V.stampInfo(stampField(d, 'foto'), d), (file, at, gps) => { const x = drafts.jual = drafts.jual || d; putStamp(x, 'foto', file, at, gps).then(() => { if (location.hash === '#/forms/jual') return redraw(); go('/forms/jual'); }, () => {}); });
+  }
 
   /* ---------- modal data ---------- */
   /* Data yang ditekan (SPG, staff, outlet, event, memo, dan lainnya) tampil layar penuh di kolom kanan, di atas halaman asal.
@@ -199,8 +255,13 @@
         ${logo ? '<img class="logo" src="media/' + (document.documentElement.dataset.theme === 'light' ? 'logo' : 'logo-white') + '.png" alt="MAZE MAZE">' : ''}<h1${back ? '' : ' class="top"'}>${esc(title)}</h1>${actions}
         ${back ? '' : `${V.bell()}<a class="ib" href="#/search" aria-label="Cari">${icon('search')}</a><button type="button" class="ib" data-act="pop" data-k="me" aria-haspopup="true" aria-expanded="false" aria-label="Menu akun">${face(user, 'ava')}</button>`}</header>
       <main id="main" tabindex="-1" class="${plain ? 'plain' : ''}${full ? ' full' : ''}">${me.id !== user.id ? `<div class="banner">${icon('eye')}<span>Melihat sebagai ${esc(user.name)} (${esc(C.ROLES[role].label)})</span><button type="button" data-act="stopview">Selesai</button></div>` : ''}${body}</main>
-      <nav class="nav" aria-label="Menu utama"${plain && innerWidth < 700 ? ' hidden' : ''}>${nav.map(p => link(p, 'slim')).join('')}<a class="slim" href="#/menu"${!inNav ? ' aria-current="page"' : ''}><span>${icon('menu')}</span>Menu</a>${groups}</nav>`;
+      <nav class="nav" aria-label="Menu utama">${nav.map((p, i) => (i === 2 && V.onDuty() ? `<button type="button" class="slim camb" data-act="quicksale" aria-label="Foto dan catat penjualan"><span>${icon('camera')}</span>Kamera</button>` : link(p, 'slim'))).join('')}<a class="slim" href="#/menu"${!inNav ? ' aria-current="page"' : ''}><span>${icon('menu')}</span>Menu</a>${groups}</nav>${plain ? '' : balloon()}`;
     $('.nav').scrollTop = navY; lift();
+  }
+  /* Balon mendesak: hanya untuk Benny, Andreas, dan Head Office, dan hanya selama ada yang belum mereka setujui. */
+  function balloon() {
+    const a = V.urgent(); if (!a.length || location.hash === '#/notif') return '';
+    return `<a class="loon" href="#${a.length === 1 ? a[0] : '/notif'}" aria-label="${a.length} pengajuan perlu persetujuan Anda"><i></i><i></i><span><b>${a.length > 99 ? '99+' : a.length}</b><small>Perlu ACC</small></span></a>`;
   }
   /* Daftar yang turun dari ikon notifikasi dan foto profil di header. */
   function popMenu() {
@@ -545,7 +606,8 @@
     const office = user.role === 'nasional' || user.role === 'admin', ds = of('design').sort(LISTS.design.sort).slice(0, 6);
     const lead = user.role === 'spg' ? of('pic')[0] : null;
     shell({ title: 'MAZE MAZE Marketing', logo: true, active: 'home', body: `
-      <section class="hero"><p class="hi">${hi}</p><h2>${esc(C.titleCase(user.name))}</h2><p>${esc(C.teamOf(user) || C.ROLES[user.role].label)} · ${esc(areaText(user.area) || 'National')} · ${esc(fmt(today(), { weekday: 'long', day: 'numeric', month: 'long' }))}</p></section>
+      ${pages.includes('news') ? N.ticker() : ''}
+      <section class="hero${user.role === 'spg' ? '' : ' low'}"><p class="hi">${hi}</p><h2>${esc(C.titleCase(user.name))}</h2><p>${esc(C.teamOf(user) || C.ROLES[user.role].label)} · ${esc(areaText(user.area) || 'National')} · ${esc(fmt(today(), { weekday: 'long', day: 'numeric', month: 'long' }))}</p></section>
       ${pages.includes('news') ? N.home() : ''}
       ${H.top}
       <nav class="quick" aria-label="Pintasan">${quick.map(([to, ic, l]) => `<a href="#/${to}"><span>${icon(ic)}</span>${esc(l)}</a>`).join('')}</nav>
@@ -840,7 +902,10 @@
       case 'counts': return wrap(`<div class="card" style="padding:4px 10px 4px 16px;margin-top:8px">${opts.map(o => `<div class="cnt"><b>${esc(o)}</b><button type="button" class="ib" data-act="cnt" data-k="${f.k}" data-o="${esc(o)}" data-d="-1" aria-label="Kurangi ${esc(o)}">${icon('minus')}</button><input inputmode="numeric" maxlength="4" data-c="${f.k}" data-o="${esc(o)}" value="${num((x || {})[o])}" aria-label="Jumlah ${esc(o)}"><button type="button" class="ib" data-act="cnt" data-k="${f.k}" data-o="${esc(o)}" data-d="1" aria-label="Tambah ${esc(o)}">${icon('plus')}</button></div>`).join('')}</div>`, true);
       case 'money': return wrap(`<div class="money"><span>Rp</span><input class="inp" id="${id}" data-f="${f.k}" data-money inputmode="numeric" autocomplete="off" value="${C.isEmpty(x) ? '' : num(x).toLocaleString('id-ID')}"${desc}></div>`);
       case 'number': case 'digits': return wrap(input('text', 'inputmode="numeric" autocomplete="off"'));
-      case 'file': { const fs = [].concat(x || []); if (f.stamp && fs[0]) return wrap(`<div class="stamped"><img src="${thumb(fs[0])}" alt="Pratinjau foto dengan watermark"></div><label class="btn full" style="margin-top:8px">${icon('camera')}Foto ulang<input class="sr" id="${id}" type="file" data-file="${f.k}" accept="image/*" capture="environment"></label>`); const im = fs[0] && /^image\//.test(fs[0].type); return wrap(`<label class="pick">${im ? `<img src="${thumb(fs[0])}" alt="">` : icon(fs.length ? 'file-text' : f.stamp ? 'camera' : 'image')}<span class="g">${fs.length ? esc(fs.map(y => y.name).join(', ')) : f.stamp ? 'Ambil foto' : f.hint ? 'Unggah file' : 'Pilih foto atau ambil dari kamera'}<small>${fs.length ? 'Ketuk untuk mengganti' : f.hint ? f.hint : f.accept ? 'JPEG atau PNG' : f.accept === '' ? 'Boleh lebih dari satu file' : f.stamp ? 'Watermark ditambahkan otomatis' : 'Satu gambar'}</small></span><input class="sr" id="${id}" type="file" data-file="${f.k}"${f.accept === '' ? '' : ` accept="${f.accept || 'image/*'}"`}${f.multiple ? ' multiple' : ''}${f.stamp ? ' capture="environment"' : ''}${desc}></label>`); }
+      case 'file': { const fs = [].concat(x || []);
+        /* Foto bercap: tombolnya membuka kamera di dalam aplikasi. Input file tetap ada sebagai cadangan. */
+        if (f.stamp) return wrap(`${fs[0] ? `<div class="stamped"><img src="${thumb(fs[0])}" alt="Foto dengan nama, jam, tanggal, dan outlet"></div>${fs[0].gps ? `<p class="gpsf" id="gps-${f.k}" role="status">${V.gpsForm(fs[0])}</p>` : ''}` : ''}<button type="button" class="${fs[0] ? 'btn' : 'btn o cams'} full" data-act="cam" data-k="${f.k}"${desc} style="margin-top:8px">${icon('camera')}${fs[0] ? 'Foto ulang' : 'Ambil foto'}</button><input class="sr" id="${id}" type="file" data-file="${f.k}" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">`, true);
+        const im = fs[0] && /^image\//.test(fs[0].type); return wrap(`<label class="pick">${im ? `<img src="${thumb(fs[0])}" alt="">` : icon(fs.length ? 'file-text' : f.stamp ? 'camera' : 'image')}<span class="g">${fs.length ? esc(fs.map(y => y.name).join(', ')) : f.stamp ? 'Ambil foto' : f.hint ? 'Unggah file' : 'Pilih foto atau ambil dari kamera'}<small>${fs.length ? 'Ketuk untuk mengganti' : f.hint ? f.hint : f.accept ? 'JPEG atau PNG' : f.accept === '' ? 'Boleh lebih dari satu file' : f.stamp ? 'Watermark ditambahkan otomatis' : 'Satu gambar'}</small></span><input class="sr" id="${id}" type="file" data-file="${f.k}"${f.accept === '' ? '' : ` accept="${f.accept || 'image/*'}"`}${f.multiple ? ' multiple' : ''}${f.stamp ? ' capture="environment"' : ''}${desc}></label>`); }
       default: return wrap(input(f.type === 'text' ? 'text' : f.type, `${f.auto && !user ? `autocomplete="${f.auto}"` : 'autocomplete="off"'}${f.type === 'email' ? ' autocapitalize="none"' : ''}`) + (f.suggest ? `<div class="chips wrap" style="margin-top:10px">${f.suggest.map(o => `<button type="button" class="chip" data-act="sug" data-k="${f.k}" data-v="${esc(o)}" aria-pressed="${String(x || '').split(/,\s*/).includes(o)}">${esc(o)}</button>`).join('')}</div>` : ''));
     }
   }
@@ -1009,6 +1074,7 @@
 
   /* ---------- aksi ---------- */
   const ACT = {
+    cam(el) { camField(current(), el.dataset.k); }, snap, flipcam() { store.set('camface', store.get('camface', 'environment') === 'user' ? 'environment' : 'user'); startCam(); }, quicksale() { const p = location.hash === '#/forms/jual' ? null : pendingForm(); if (p) return askLeave(p, quickSale); quickSale(); },
     back(el) { if (pos > 0) history.back(); else swap(el.dataset.to); },
     close: () => closeDialog(),
     leave() { const f = leaving; leaving = null; closeDialog(f); },
@@ -1131,14 +1197,15 @@
   });
   document.addEventListener('change', e => {
     const el = e.target;
+    if (el.id === 'camfile') { if (el.files[0]) camDone(el.files[0], new Date()); return; }
     if (el.dataset.ava) { avaFor = el.dataset.ava; if (el.files[0] && (user.role === 'admin' || (user.role === 'spg' && avaFor === norm(user.email)))) pickAvatar(el.files[0]); el.value = ''; return; }
     if (el.dataset.sort) { uiOf(el.dataset.sort).group = el.value; $('#results').innerHTML = results(el.dataset.sort); return; }
     if (el.dataset.act === 'theme') { store.set('theme', el.checked ? 'light' : 'dark'); return applyTheme(); }
     if (el.dataset.act === 'menu') { const s = new Set(list(settings.hidden[el.dataset.role])); if (el.checked) s.delete(el.dataset.p); else s.add(el.dataset.p); settings.hidden[el.dataset.role] = [...s]; saveSettings(); return toast('Menu disimpan di perangkat ini'); }
     if (el.closest('#userForm,#askForm') && el.matches('.chip input')) { $$(`input[name="${el.name}"]`, el.form).forEach(i => i.parentElement.setAttribute('aria-pressed', i.checked)); return; }
     if (el.dataset.file) {
-      const d = current(), k = el.dataset.file; if (!el.files.length) return; const F = C.stepsOf(C.FORMS[d.id], d.v).flatMap(x => x.fields).find(x => x.k === k);
-      if (F.stamp) { const file = el.files[0], id = el.id; V.onFile(F, d, file).then(f => { d.v[k] = f; d.dirty = 1; delete d.errors[k]; redraw('#' + id); }, () => toast('File ini bukan foto yang bisa dibaca')); return; } d.dirty = 1; d.v[k] = el.multiple ? [...el.files] : el.files[0]; delete d.errors[k]; return redraw('#' + el.id);
+      const d = current(), k = el.dataset.file; if (!el.files.length) return; 
+      if (stampField(d, k).stamp) { putStamp(d, k, el.files[0]).then(() => redraw(`[data-act="cam"][data-k="${k}"]`), () => {}); return; } d.dirty = 1; d.v[k] = el.multiple ? [...el.files] : el.files[0]; delete d.errors[k]; return redraw('#' + el.id);
     }
     if (el.matches('select[data-f]') || el.matches('input[type=date][data-f]')) {
       const d = current(), k = el.dataset.f, f = C.stepsOf(C.FORMS[d.id], d.v).flatMap(s => s.fields).find(x => x.k === k);

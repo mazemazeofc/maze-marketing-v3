@@ -23,23 +23,49 @@ window.MAZE_WORK_VIEWS = function (h) {
   const img = s => (String(s || '').startsWith('img:') ? store.get('img.' + s.slice(4), '') : s || '');
   function reset() { imgs().forEach(id => store.del('img.' + id)); store.del('imgs'); store.del('work'); load(); h.refresh(); }
 
+  const shotAt = f => new Date((f && f.at) || Date.now());
   const decode = file => new Promise((ok, no) => { const u = URL.createObjectURL(file), i = new Image(); i.onload = () => { URL.revokeObjectURL(u); ok(i); }; i.onerror = () => { URL.revokeObjectURL(u); no(new Error('gambar')); }; i.src = u; });
   function draw(i, max) { const k = Math.min(1, max / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.naturalWidth * k)); c.height = Math.max(1, Math.round(i.naturalHeight * k)); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); return c; }
   async function keep(file, max = 720) { if (!file) return ''; try { return putImg(draw(await decode(file), max).toDataURL('image/jpeg', 0.68)); } catch { return ''; } }
-  /* Pratinjau watermark. Waktu diambil saat foto dipilih; kamera langsung dan lokasi GPS menyusul. */
-  async function watermark(file, label, place, who) {
-    const i = await decode(file), base = draw(i, 1280), w = 960, r = Math.min(1.5, Math.max(0.6, base.height / base.width)), c = document.createElement('canvas'), g = c.getContext('2d');
-    c.width = w; c.height = Math.round(w * r); const s = Math.max(w / base.width, c.height / base.height); g.drawImage(base, (w - base.width * s) / 2, (c.height - base.height * s) / 2, base.width * s, base.height * s);
-    const now = new Date(), y = c.height, grad = g.createLinearGradient(0, y - 330, 0, y); grad.addColorStop(0, 'rgba(0,0,0,0)'); grad.addColorStop(0.55, 'rgba(0,0,0,.62)'); grad.addColorStop(1, 'rgba(0,0,0,.82)'); g.fillStyle = grad; g.fillRect(0, y - 330, w, 330);
-    try { await document.fonts.load('80px Bebas'); } catch { /* memakai font cadangan */ }
-    const line = (t, x, yy, font, color) => { g.font = font; g.fillStyle = color; g.fillText(t, x, yy, w - x - 32); };
-    g.fillStyle = '#b42142'; g.fillRect(32, y - 218, 8, 176);
-    const time = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace('.', ':');
-    line(time, 58, y - 150, '96px Bebas, sans-serif', '#fff'); const tw = g.measureText(time).width;
-    line(label, 78 + tw, y - 186, '700 26px Jakarta, sans-serif', '#e8b86d'); line(now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), 78 + tw, y - 152, '600 26px Jakarta, sans-serif', '#fff');
-    line(place, 58, y - 98, '700 32px Jakarta, sans-serif', '#fff'); line(`${who} · MAZE MAZE Marketing`, 58, y - 56, '500 25px Jakarta, sans-serif', '#e9e4db');
-    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.82)); return new File([blob], label.toLowerCase().replace(/\s+/g, '-') + '-' + time.replace(':', '') + '.jpg', { type: 'image/jpeg' });
+  /* Cap foto: nama SPG, kotak label dan jam, hari dan tanggal di kiri bawah, nama outlet di kanan atas.
+   * Absen Pulang ditambah blok Bertugas dan Kerja. Jam diambil saat foto dibuat; lokasi GPS menyusul. */
+  const CAP = { 'ABSEN MASUK': ['Absen Masuk', '#12934f'], 'ABSEN KELUAR': ['Absen Pulang', '#1c5fd4'], 'BUKTI PENJUALAN': ['Penjualan', '#b42142'], 'KUNJUNGAN PIC': ['Kunjungan', '#6b3fc0'] };
+  const jam = d => new Date(d).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace('.', ':');
+  function stampOn(g, W0, H0, { stamp: key, name, outlet, from, at }) {
+    const [label, color] = CAP[key] || [key, '#b42142'], F = (w, n) => `${w} ${n}px Jakarta, sans-serif`, X = 44, block = from ? 172 : 0, k = W0 / 1080, W = 1080, H = H0 / k;
+    const text = (t, x, y, font, fill, max) => { g.font = font; g.fillStyle = fill; g.fillText(t, x, y, max); };
+    const shade = (y0, y1, a) => { const s = g.createLinearGradient(0, y0, 0, y1); s.addColorStop(0, 'rgba(0,0,0,0)'); s.addColorStop(1, `rgba(0,0,0,${a})`); g.fillStyle = s; g.fillRect(0, Math.min(y0, y1), W, Math.abs(y1 - y0)); };
+    g.save(); g.scale(k, k); shade(230, 0, 0.6); shade(H - block - 460, H - block, 0.72);
+    /* Nama outlet, paling banyak dua baris, rata kanan. */
+    g.textAlign = 'right'; g.font = F(800, 46); const lines = ['']; String(outlet || '').split(/\s+/).forEach(t => { const n = lines.length - 1, x = (lines[n] + ' ' + t).trim(); if (lines[n] && n < 1 && g.measureText(x).width > 700) lines.push(t); else lines[n] = x; });
+    lines.forEach((t, i) => text(t, W - X, 84 + i * 56, F(800, 46), '#fff', 960)); g.textAlign = 'left';
+    const y = H - block - 48;
+    g.fillStyle = color; g.fillRect(X, y - 44, 10, 56); text(new Date(at).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), X + 28, y, F(700, 42), '#fff', W - X * 2 - 28);
+    const top = y - 212, h = 138, t = jam(at); g.font = F(700, 46); const pw = g.measureText(label).width + 56; g.font = F(800, 92); const tw = g.measureText(t).width;
+    g.fillStyle = '#fff'; g.beginPath(); g.roundRect(X, top, 16 + pw + 30 + tw + 34, h, 28); g.fill();
+    g.fillStyle = color; g.beginPath(); g.roundRect(X + 16, top + 16, pw, h - 32, 20); g.fill();
+    text(label, X + 16 + 28, top + 86, F(700, 46), '#fff'); text(t, X + 16 + pw + 30, top + 102, F(800, 92), color);
+    text(name, X, top - 30, F(800, 56), '#fff', W - X * 2);
+    if (from) {
+      const m = Math.max(0, Math.floor(new Date(at) / 6e4) - Math.floor(new Date(from) / 6e4)); g.fillStyle = color; g.fillRect(0, H - block, W, block);
+      text('Bertugas', X, H - 112, F(600, 32), '#dbe7ff'); text(`${jam(from)} – ${jam(at)}`, X, H - 42, F(800, 62), '#fff', 520);
+      text('Kerja', 620, H - 112, F(600, 32), '#dbe7ff'); text(`${Math.floor(m / 60)}j ${m % 60}mnt`, 620, H - 42, F(800, 62), '#fff', 416);
+    }
+    g.restore();
   }
+  async function watermark(file, info, at = new Date()) {
+    const i = await decode(file), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 1080; c.height = 1350;
+    const s = Math.max(c.width / i.naturalWidth, c.height / i.naturalHeight), w = i.naturalWidth * s, h = i.naturalHeight * s; g.drawImage(i, (c.width - w) / 2, (c.height - h) / 2, w, h);
+    try { await document.fonts.load('800 80px Jakarta'); } catch { /* memakai font cadangan */ }
+    stampOn(g, c.width, c.height, { ...info, at });
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.88)), f = new File([blob], `${CAP[info.stamp][0].toLowerCase().replace(/\s+/g, '-')}-${jam(at).replace(':', '')}.jpg`, { type: 'image/jpeg' });
+    return Object.assign(f, { raw: file, at });
+  }
+  /* Lokasi foto { lat, lng, acc, at }; null berarti GPS mati atau tidak diizinkan saat foto diambil. */
+  const gpsOf = async f => (f && f.gps ? await f.gps : null);
+  const meter = n => (n < 1000 ? `${n} m` : `${(n / 1000).toLocaleString('id-ID', { maximumFractionDigits: 1 })} km`);
+  const gpsLink = (g, label = 'Google Maps') => (g === undefined ? '' : g ? `<span class="gps"><a href="${esc(K.mapsUrl(g))}" target="_blank" rel="noopener noreferrer">${icon('map-pin')}${esc(label)}</a><small${g.acc > 100 ? ' class="far"' : ''}>akurasi ±${meter(g.acc)}</small></span>` : `<span class="gps no">${icon('map-pin')}${label === 'Google Maps' ? '' : esc(label) + ': '}Lokasi tidak tersedia</span>`);
+  const gpsForm = f => (f.fix ? gpsLink(f.fix, 'Lokasi foto') : f.fix === null ? `<span class="gps no">${icon('map-pin')}Lokasi tidak tersedia. Nyalakan GPS dan izinkan lokasi, lalu foto ulang.</span>` : `<span class="gps">${icon('map-pin')}Mengambil lokasi</span>`);
 
   /* Dipanggil app.js setiap kali akun atau data berubah. */
   function extraRows() {
@@ -279,7 +305,7 @@ window.MAZE_WORK_VIEWS = function (h) {
   function journeyCard(j) {
     const s = K.journeyState(j), mine = u().role === 'pic', b = (act, cls, ic, l) => `<button type="button" class="btn ${cls}" data-act="${act}" data-id="${esc(j.id)}">${icon(ic)}${l}</button>`;
     return `<article class="card jcard ${s}"><div class="jhead">${jpill(j)}${demo(j)}</div><small class="muted">${esc(j.jenis)}</small><h3>${j.outletId ? `<a href="#/outlet/${encodeURIComponent(j.outletId)}">${esc(j.outlet)}</a>` : esc(j.lokasi)}</h3>${j.outletId && j.lokasi ? `<p class="muted small">${esc(j.lokasi)}</p>` : j.baru ? '<p><span class="tag on">Area baru</span></p>' : ''}${mine ? '' : who(j.pic, { from: 'event', cls: 'sm' })}
-      <dl class="jd"><div><dt>Rencana</dt><dd>${esc(j.ket)}</dd></div>${s === 'ya' ? `<div><dt>Realisasi${j.tglReal !== j.tgl ? ', ' + esc(day(j.tglReal)) : ''}</dt><dd>${esc(j.hasil)}</dd></div>${j.status ? `<div><dt>Status outlet</dt><dd>${esc(j.status)}</dd></div>` : ''}${list(j.temuan).length ? `<div><dt>Outlet baru ditemukan</dt><dd>${j.temuan.map(t => `<a href="#/outlet/${encodeURIComponent(t.id)}">${esc(t.nama)}</a>`).join(', ')}</dd></div>` : ''}` : s === 'tidak' ? `<div><dt>Alasan tidak terealisasi</dt><dd>${esc(j.alasan)}</dd></div>` : ''}</dl>${j.foto && img(j.foto) ? zoom(img(j.foto), 'Foto kunjungan') : ''}
+      <dl class="jd"><div><dt>Rencana</dt><dd>${esc(j.ket)}</dd></div>${s === 'ya' ? `<div><dt>Realisasi${j.tglReal !== j.tgl ? ', ' + esc(day(j.tglReal)) : ''}</dt><dd>${esc(j.hasil)}</dd></div>${j.status ? `<div><dt>Status outlet</dt><dd>${esc(j.status)}</dd></div>` : ''}${list(j.temuan).length ? `<div><dt>Outlet baru ditemukan</dt><dd>${j.temuan.map(t => `<a href="#/outlet/${encodeURIComponent(t.id)}">${esc(t.nama)}</a>`).join(', ')}</dd></div>` : ''}` : s === 'tidak' ? `<div><dt>Alasan tidak terealisasi</dt><dd>${esc(j.alasan)}</dd></div>` : ''}</dl>${j.foto && img(j.foto) ? zoom(img(j.foto), 'Foto kunjungan') : ''}${s === 'ya' ? gpsLink(j.gps, 'Lokasi foto') : ''}
       ${!mine ? '' : `<div class="btns">${s === 'rencana' && j.tgl > today() ? '' : b('jreal', j.jadi ? '' : 'p', 'circle-check', j.jadi ? 'Ubah realisasi' : 'Isi realisasi')}${s === 'rencana' ? b('jedit', '', 'pencil', 'Ubah') + b('jdel', '', 'x', 'Hapus') : ''}</div>`}</article>`;
   }
   function viewJourney(id) {
@@ -372,7 +398,7 @@ window.MAZE_WORK_VIEWS = function (h) {
 
   /* ---------- kerja SPG ---------- */
   const targetCard = (st, title = 'Target bulan ini') => `<section class="card tgt"><span class="mh"><h2>${esc(title)}</h2>${demo(st)}</span><div class="duo2"><div><div class="huge">${st.btl}<small> ${st.tBtl ? '/ ' + st.tBtl : ''} botol</small></div>${bar(st.btl, st.tBtl)}</div><div><div class="huge s">${rp(st.rp)}</div>${bar(st.rp, st.tRp)}<p class="muted small">${st.tRp ? 'Target ' + rp(st.tRp) : 'Target belum diisi'}</p></div></div></section>`;
-  const saleRow = s => `<div class="row sale${s.who ? ' lk1' : ''}">${s.foto ? `<button type="button" class="shotm" data-act="zoom" data-alt="Bukti penjualan ${esc(s.produk)}" aria-label="Lihat bukti foto"><img src="${esc(img(s.foto))}" alt=""></button>` : `<img class="ph sq" src="media/${esc(s.produk.split(' ')[1])}.webp" alt="">`}<span class="g"><b>${esc(s.produk)}</b><small>${s.qty} botol × ${rp(s.harga)}</small><small>${esc(day(s.tgl))}, ${esc(clock(s.at))} · ${esc(s.outlet)}</small>${s.who ? who(s.who, { kind: 'spg', from: 'kerja', cls: 'sm' }) : ''}</span><span class="amt"><b>${rp(s.qty * s.harga)}</b>${demo(s)}</span></div>`;
+  const saleRow = s => `<div class="row sale${s.who ? ' lk1' : ''}">${s.foto ? `<button type="button" class="shotm" data-act="zoom" data-alt="Bukti penjualan ${esc(s.produk)}" aria-label="Lihat bukti foto"><img src="${esc(img(s.foto))}" alt=""></button>` : `<img class="ph sq" src="media/${esc(s.produk.split(' ')[1])}.webp" alt="">`}<span class="g"><b>${esc(s.produk)}</b><small>${s.qty} botol × ${rp(s.harga)}</small><small>${esc(day(s.tgl))}, ${esc(clock(s.at))} · ${esc(s.outlet)}</small>${gpsLink(s.gps)}${s.who ? who(s.who, { kind: 'spg', from: 'kerja', cls: 'sm' }) : ''}</span><span class="amt"><b>${rp(s.qty * s.harga)}</b>${demo(s)}</span></div>`;
   const jadwalRow = (j, byName) => `<div class="row">${byName ? who(spgRow(j.spg), { kind: 'spg', from: 'kerja', only: true, cls: 'big' }) : `<span class="ico">${icon('calendar-clock')}</span>`}<span class="g"><b>${esc(byName ? C.titleCase((spgRow(j.spg) || {}).name || '') : j.outlet)}</b><small>${esc(j.tgl === today() ? 'Hari ini' : fmt(j.tgl, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${esc(j.mulai)}–${esc(j.selesai)}</small>${byName || j.kota ? `<small>${esc(byName ? j.outlet : C.titleCase(j.kota))}</small>` : ''}${j.catatan ? `<small>${esc(j.catatan)}</small>` : ''}</span>${demo(j)}</div>`;
   /* Daftar jadwal ringkas untuk satu SPG; sisanya dibuka lewat "jadwal lainnya". */
   const jadwalLine = (j, edit) => `<div class="jline"><span class="g"><b>${esc(j.tgl === today() ? 'Hari ini' : fmt(j.tgl, { weekday: 'short', day: 'numeric', month: 'short', ...(j.tgl.slice(0, 4) === today().slice(0, 4) ? {} : { year: 'numeric' }) }))} · ${esc(j.mulai)}–${esc(j.selesai)}</b><small>${outletLink(j.outlet, j.outletId)}${j.kota ? ', ' + esc(C.titleCase(j.kota)) : ''}</small>${j.catatan ? `<small>${esc(j.catatan)}</small>` : ''}${K.izinAt(S, j.spg, j.tgl) ? '<small class="izt">SPG izin di tanggal ini</small>' : ''}</span>${demo(j)}${edit ? `<button type="button" class="ib" data-act="batalj" data-id="${esc(j.id)}" aria-label="Batalkan jadwal ${esc(fmt(j.tgl, { day: 'numeric', month: 'long' }))}">${icon('x')}</button>` : ''}</div>`;
@@ -411,9 +437,10 @@ window.MAZE_WORK_VIEWS = function (h) {
   const izinSort = (a, b) => (K.izinState(b) === 'tunggu') - (K.izinState(a) === 'tunggu') || (a.at < b.at ? 1 : -1);
   const HST = { hadir: ['setuju', 'circle-check', 'Hadir'], izin: ['tunggu', 'calendar-x', 'Izin'], alfa: ['tolak', 'circle-x', 'Tanpa absen'] };
   const hadirBox = t => `<div class="jn ab3"><span class="ya"><b>${t.hadir}</b>Hadir</span><span class="lewat"><b>${t.izin}</b>Izin</span><span class="tidak"><b>${t.alfa}</b>Tanpa absen</span></div>`;
+  const shiftGps = a => { const g = a.gps || {}; return g.masuk === undefined && g.keluar === undefined ? '' : `<span class="gpss">${gpsLink(g.masuk, 'Lokasi masuk')}${gpsLink(g.keluar, 'Lokasi pulang')}</span>`; };
   function hadirRow(x) {
     const a = x.absen, [c, ic, l] = HST[x.st], tgl = x.izin && x.hari > 1 ? K.rangeText([x.tgl, x.sampai]) : fmt(x.tgl, { weekday: 'long', day: 'numeric', month: 'long' });
-    return `<div class="row lk1 hrow"><span class="g">${a ? `<a class="cov" href="#/kerja/laporan/${a.id}"><b>${esc(tgl)}</b></a>` : `<b>${esc(tgl)}</b>`}<small>${esc(a ? `Masuk ${clock(a.masuk)}${a.keluar ? `, keluar ${clock(a.keluar)}` : ', sedang bekerja'}` : x.izin ? x.izin.jenis : `Jadwal ${x.jadwal.mulai}–${x.jadwal.selesai}`)}</small>${x.izin ? '' : `<small>${esc((a || x.jadwal).outlet)}</small>`}</span><span class="pill ${c}">${icon(ic)}${l}</span></div>`;
+    return `<div class="row lk1 hrow"><span class="g">${a ? `<a class="cov" href="#/kerja/laporan/${a.id}"><b>${esc(tgl)}</b></a>` : `<b>${esc(tgl)}</b>`}<small>${esc(a ? `Masuk ${clock(a.masuk)}${a.keluar ? `, keluar ${clock(a.keluar)}` : ', sedang bekerja'}` : x.izin ? x.izin.jenis : `Jadwal ${x.jadwal.mulai}–${x.jadwal.selesai}`)}</small>${x.izin ? '' : `<small>${esc((a || x.jadwal).outlet)}</small>`}${a ? shiftGps(a) : ''}</span><span class="pill ${c}">${icon(ic)}${l}</span></div>`;
   }
   const hadirCard = (id, t) => `<section class="card">${monthNav()}${hadirBox(t)}</section>`;
   const hadirRows = t => (t.rows.length ? `<div class="grid g-list">${t.rows.map(hadirRow).join('')}</div>` : '<p class="muted">Belum ada absen di bulan ini.</p>');
@@ -438,13 +465,13 @@ window.MAZE_WORK_VIEWS = function (h) {
     const q = S.izin.find(x => x.id === id); if (!q || !canIzin(q)) return;
     W.izin = W.izin.map(x => (x.id === id ? { ...x, acc: { ok, why: text || '', at: stamp(), by: K.isAdmin(u()) ? 'Admin Utama' : u().rowName } } : x)); save(); h.render(true); toast(ok ? 'Izin disetujui' : 'Izin ditolak');
   }
-  const absenList = a => (a.length ? `<div class="grid g-list">${a.slice().sort((x, y) => (x.masuk < y.masuk ? 1 : -1)).slice(0, 12).map(x => `<div class="card abs">${outletTag(x.outlet, x.outletId).html}<small class="muted">${esc(day(x.tgl))} · masuk ${esc(clock(x.masuk))}${x.keluar ? ` · keluar ${esc(clock(x.keluar))}` : ' · sedang bekerja'}</small>${x.foto && Object.values(x.foto).some(img) ? `<div class="ex shots">${Object.entries(x.foto).filter(([, f]) => img(f)).map(([k, f]) => `<button type="button" data-act="zoom" data-alt="${esc(k)}" aria-label="Perbesar ${esc(k)}"><img src="${esc(img(f))}" alt="${esc(k)}"></button>`).join('')}</div>` : ''}${x.catatan ? `<p class="small">${esc(x.catatan)}</p>` : ''}<a class="link" href="#/kerja/laporan/${x.id}">${x.keluar ? 'Lihat Start dan End Report' : 'Lihat Start Report'}</a></div>`).join('')}</div>` : '<p class="muted">Belum ada absen.</p>');
+  const absenList = a => (a.length ? `<div class="grid g-list">${a.slice().sort((x, y) => (x.masuk < y.masuk ? 1 : -1)).slice(0, 12).map(x => `<div class="card abs">${outletTag(x.outlet, x.outletId).html}<small class="muted">${esc(day(x.tgl))} · masuk ${esc(clock(x.masuk))}${x.keluar ? ` · keluar ${esc(clock(x.keluar))}` : ' · sedang bekerja'}</small>${x.foto && Object.values(x.foto).some(img) ? `<div class="ex shots">${Object.entries(x.foto).filter(([, f]) => img(f)).map(([k, f]) => `<button type="button" data-act="zoom" data-alt="${esc(k)}" aria-label="Perbesar ${esc(k)}"><img src="${esc(img(f))}" alt="${esc(k)}"></button>`).join('')}</div>` : ''}${shiftGps(x)}${x.catatan ? `<p class="small">${esc(x.catatan)}</p>` : ''}<a class="link" href="#/kerja/laporan/${x.id}">${x.keluar ? 'Lihat Start dan End Report' : 'Lihat Start Report'}</a></div>`).join('')}</div>` : '<p class="muted">Belum ada absen.</p>');
   function viewLaporan(id) {
     const a = S.absen.find(x => x.id === id); if (!a) return h.viewMissing();
     if (!ui.lap || ui.lap.id !== id) ui.lap = { id, tab: '' };
     const end = lapEnd(a), rows = K.reportRows(S, a), [ba, leader] = lapInfo(a), n = x => x || '–', sum = k => rows.reduce((t, r) => t + r[k], 0), beda = rows.filter(r => r.selisih), ket = end ? a.catatan : a.ket, foto = img((a.foto || {})[end ? 'Foto keluar' : 'Foto masuk'] || (a.foto || {})[end ? 'Area keluar' : 'Area masuk']);
     shell({ title: end ? 'End Report' : 'Start Report', back: u().role === 'spg' ? '/kerja' : '/kerja/spg/' + a.spg, active: 'kerja', plain: true, body: `<div class="lap">${a.keluar ? chips('lap', [['start', 'Start Report'], ['', 'End Report']], end ? '' : 'start') : ''}
-      ${h.bento([[4, `<section class="card"><span class="mh"><h2>${outletTag(a.outlet, a.outletId).html}</h2>${demo(a)}</span>${kv([['Tanggal', `${day(a.tgl)}, ${end ? 'keluar' : 'masuk'} ${clock(end ? a.keluar : a.masuk)}`], ['Nama BA', { html: who(spgRow(a.spg), { kind: 'spg', from: 'kerja' }) || esc(ba) }], ['Team leader', { html: who(leaderOf(a.spg)[0], { from: 'event' }) || esc(leader) }], ['Activity', a.activity || 'Reguler duty'], ...(end ? [['Total konsumen', num(a.konsumen) + ' orang']] : [])])}</section>${(end && a.kompetitor) || ket ? `<section class="card">${kv([['Aktivitas kompetitor', end ? a.kompetitor : ''], ['Keterangan', ket]])}</section>` : ''}${foto ? `<section class="card">${zoom(foto, end ? 'Foto keluar' : 'Foto masuk')}</section>` : ''}`], [6, `<section class="card"><table class="rep"><thead><tr><th>Produk</th><th>Harga</th><th>Stok</th>${end ? '<th>Cup</th><th>Terjual</th>' : ''}</tr></thead><tbody>${rows.map(r => `<tr><th scope="row">${esc(r.p)}</th><td>${r.harga ? r.harga.toLocaleString('id-ID') : '–'}</td><td>${n(end ? r.akhir : r.awal)}</td>${end ? `<td>${n(r.cup)}</td><td><b>${n(r.jual)}</b></td>` : ''}</tr>`).join('')}</tbody><tfoot><tr><th scope="row">Total</th><td></td><td>${sum(end ? 'akhir' : 'awal')}</td>${end ? `<td>${sum('cup')}</td><td>${sum('jual')}</td>` : ''}</tr></tfoot></table>${end && beda.length ? `<p class="note">Stok akhir berbeda dari hitungan penjualan: ${esc(beda.map(r => `${r.p} ${r.selisih > 0 ? 'kurang' : 'lebih'} ${Math.abs(r.selisih)}`).join(', '))}.</p>` : ''}</section>`]])}
+      ${h.bento([[4, `<section class="card"><span class="mh"><h2>${outletTag(a.outlet, a.outletId).html}</h2>${demo(a)}</span>${kv([['Tanggal', `${day(a.tgl)}, ${end ? 'keluar' : 'masuk'} ${clock(end ? a.keluar : a.masuk)}`], ['Lokasi foto', { html: gpsLink((a.gps || {})[end ? 'keluar' : 'masuk']) }], ['Nama BA', { html: who(spgRow(a.spg), { kind: 'spg', from: 'kerja' }) || esc(ba) }], ['Team leader', { html: who(leaderOf(a.spg)[0], { from: 'event' }) || esc(leader) }], ['Activity', a.activity || 'Reguler duty'], ...(end ? [['Total konsumen', num(a.konsumen) + ' orang']] : [])])}</section>${(end && a.kompetitor) || ket ? `<section class="card">${kv([['Aktivitas kompetitor', end ? a.kompetitor : ''], ['Keterangan', ket]])}</section>` : ''}${foto ? `<section class="card">${zoom(foto, end ? 'Foto keluar' : 'Foto masuk')}</section>` : ''}`], [6, `<section class="card"><table class="rep"><thead><tr><th>Produk</th><th>Harga</th><th>Stok</th>${end ? '<th>Cup</th><th>Terjual</th>' : ''}</tr></thead><tbody>${rows.map(r => `<tr><th scope="row">${esc(r.p)}</th><td>${r.harga ? r.harga.toLocaleString('id-ID') : '–'}</td><td>${n(end ? r.akhir : r.awal)}</td>${end ? `<td>${n(r.cup)}</td><td><b>${n(r.jual)}</b></td>` : ''}</tr>`).join('')}</tbody><tfoot><tr><th scope="row">Total</th><td></td><td>${sum(end ? 'akhir' : 'awal')}</td>${end ? `<td>${sum('cup')}</td><td>${sum('jual')}</td>` : ''}</tr></tfoot></table>${end && beda.length ? `<p class="note">Stok akhir berbeda dari hitungan penjualan: ${esc(beda.map(r => `${r.p} ${r.selisih > 0 ? 'kurang' : 'lebih'} ${Math.abs(r.selisih)}`).join(', '))}.</p>` : ''}</section>`]])}
       <div class="foot"><button type="button" class="btn" data-act="salinlap" data-id="${esc(id)}">${icon('copy')}Salin</button><button type="button" class="btn p" data-act="wal" data-id="${esc(id)}">${icon('message-circle')}Kirim WhatsApp</button></div></div>` });
   }
   function viewKerja(tab = '', id = '') {
@@ -500,7 +527,7 @@ window.MAZE_WORK_VIEWS = function (h) {
   /* Titik sambung server: ganti dengan jadwal Google Calendar dari aplikasi publish. */
   /* Meeting berikutnya dari salinan kalender WEEKLY MEETING MAZEMAZE. */
   const meeting = () => ((window.MAZE_MEETINGS || {}).rows || []).find(x => x.end > Date.now());
-  const meetCard = m => { if (!m) return ''; const d = new Date(m.start), k = C.localDay(d), t = x => new Date(x).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }).replace('.', ':'), next = new Date(); next.setDate(next.getDate() + 1); return `<section class="card meet boxed"><span class="ico">${icon('video')}</span><div class="g"><b>${esc(m.title)}</b><small>${k === today() ? 'Hari ini' : k === C.localDay(next) ? 'Besok' : esc(day(k))}, ${t(m.start)}–${t(m.end)} WIB</small></div><a class="btn p" href="#/meeting">Buka</a></section>`; };
+  const meetCard = m => { if (!m) return ''; const d = new Date(m.start), k = C.localDay(d), t = x => new Date(x).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }).replace('.', ':'), next = new Date(); next.setDate(next.getDate() + 1); return `<section class="card meet boxed"><span class="ico">${icon('video')}</span><div class="g"><b>${esc(m.title)}</b><small>${k === today() ? 'Hari ini' : k === C.localDay(next) ? 'Besok' : esc(day(k))}, ${t(m.start)}–${t(m.end)} WIB</small></div><a class="btn p all" href="#/meeting">Buka</a></section>`; };
   const recent = iso => iso && (new Date() - new Date(iso)) < 14 * 864e5 && String(iso).slice(0, 10) <= C.localDay(new Date(Date.now() + 864e5));
   function home() {
     const me = u(), t = K.todo(S, me, ''), top = [], late = [];
@@ -569,6 +596,8 @@ window.MAZE_WORK_VIEWS = function (h) {
   function setOutlet(d, k, o) {
     if (d.id === 'realisasi' && k === 'temuan') { d.v.temuan = [...list(d.v.temuan).filter(x => x !== o.id), o.id]; return; }
     const v = d.v; v[k] = o.id; v[k + '_n'] = o.nama; delete d.errors[k];
+    /* Outlet diganti setelah foto diambil: capnya ditulis ulang, jam fotonya tetap. */
+    if (v.fArea && v.fArea.raw) { const p = v.fArea; onFile({ stamp: 'ABSEN MASUK' }, d, p.raw, p.at).then(f => { if (v.fArea === p) { f.gps = p.gps; f.fix = p.fix; v.fArea = f; if (h.current() === d) h.redraw(); } }); }
     if (/^(event|design)$/.test(d.id) && o.kota) v.kota = C.titleCase(o.kota);
     if (d.id === 'memo') {
       v.no = K.nextMemoNo(W.memos.filter(m => m.id !== d.ref), o.nama, o.kota || u().area[0] || '', v.tgl || today()); const k = K.contractOf(o, S.memos);
@@ -663,8 +692,8 @@ window.MAZE_WORK_VIEWS = function (h) {
     },
     async realisasi(v, d) {
       const old = S.journey.find(j => j.id === d.ref); if (!old) return { to: '/journey', msg: 'Rencana tidak ditemukan' };
-      const { jadi, tglReal, hasil, temuan, status, foto, alasan, lapor, ...plan } = old, ok = v.jadi === 'Terealisasi', name = id => (W.outlets.find(o => o.id === id) || {}).nama || '';
-      const j = ok ? { ...plan, jadi: 'ya', tglReal: v.tglReal, hasil: v.hasil.trim(), lapor: stamp(), ...(list(v.temuan).length ? { temuan: v.temuan.map(id => ({ id, nama: name(id) })) } : {}), ...(v.status ? { status: v.status } : {}), ...(v.foto ? { foto: v.foto.old ? foto : await keep(v.foto) } : {}) } : { ...plan, jadi: 'tidak', alasan: v.alasan.trim(), lapor: stamp() };
+      const { jadi, tglReal, hasil, temuan, status, foto, gps, alasan, lapor, ...plan } = old, ok = v.jadi === 'Terealisasi', name = id => (W.outlets.find(o => o.id === id) || {}).nama || '';
+      const j = ok ? { ...plan, jadi: 'ya', tglReal: v.tglReal, hasil: v.hasil.trim(), lapor: stamp(), ...(list(v.temuan).length ? { temuan: v.temuan.map(id => ({ id, nama: name(id) })) } : {}), ...(v.status ? { status: v.status } : {}), ...(v.foto ? (v.foto.old ? { foto, ...(gps === undefined ? {} : { gps }) } : { foto: await keep(v.foto, 1000), gps: await gpsOf(v.foto) }) : {}) } : { ...plan, jadi: 'tidak', alasan: v.alasan.trim(), lapor: stamp() };
       W.journey = W.journey.map(x => (x.id === old.id ? j : x));
       if (ok && v.status && old.outletId) W.outlets = W.outlets.map(o => (o.id === old.outletId ? { ...o, status: v.status } : o));
       if (!ok && v.ulang) W.journey = [...W.journey, { ...plan, id: uid('jp'), demo: 0, tgl: v.ulang, at: stamp() }];
@@ -685,9 +714,10 @@ window.MAZE_WORK_VIEWS = function (h) {
     posmkeluar(v) { const p = W.posm.find(x => x.nama === v.barang), back = /Retur/.test(v.jenis); move(p.id, num(v.qty), back, { jenis: v.jenis, tgl: v.tgl, gudang: v.gudang, inv: v.inv || '', ke: v.tipe === 'Outlet' ? v.outlet_n : v.penerima, catatan: v.catatan || '' }); save(); return { to: '/posm/riwayat', msg: back ? 'Retur dicatat' : 'Barang keluar dicatat' }; },
     jadwal(v) { const s = spgByName(v.spg), o = outletOf(v), x = K.expandJadwal(v, W.jadwal.filter(j => j.spg === s.id)), set = uid('g'), at = stamp(); W.jadwal = [...W.jadwal, ...x.rows.map(j => ({ id: uid('j'), set, spg: s.id, outletId: o.id, outlet: o.nama, kota: o.kota, ...j, catatan: v.catatan || '', by: u().rowName, at }))]; save(); return { to: '/kerja/jadwal', msg: `${x.rows.length} jadwal ${C.titleCase(s.name)} disimpan` }; },
     target(v) { const s = spgByName(v.spg); W.target[s.id + '|' + month()] = { btl: num(v.btl), rp: num(v.rp) }; save(); return { to: '/kerja/spg/' + s.id, msg: 'Target disimpan' }; },
-    async masuk(v) { const o = outletOf(v), harga = Object.fromEntries(Object.entries(v.harga || {}).filter(([, n]) => num(n)).map(([k, n]) => [k, num(n)])), a = { id: uid('a'), spg: workId(), outletId: o.id, outlet: o.nama, kota: o.kota, tgl: today(), masuk: stamp(), keluar: '', stok: Object.fromEntries(Object.entries(v.stok).map(([k, n]) => [k, num(n)])), harga, activity: v.activity, ket: v.ket || '', foto: { 'Foto masuk': await keep(v.fArea) } }; W.harga[o.id] = { ...W.harga[o.id], ...harga }; W.absen = [a, ...W.absen]; save(); return { to: '/kerja/laporan/' + a.id, msg: 'Absen masuk tercatat' }; },
-    async jual(v) { const a = K.openShift(S, workId()); W.sales = [{ id: uid('s'), shift: a.id, spg: a.spg, outletId: a.outletId, outlet: a.outlet, tgl: today(), at: stamp(), produk: v.produk, qty: num(v.qty), harga: num(v.harga), foto: await keep(v.foto) }, ...W.sales]; save(); return { to: workHome(), msg: 'Penjualan tercatat' }; },
-    async pulang(v) { const a = K.openShift(S, workId()), foto = { ...a.foto, 'Foto keluar': await keep(v.fArea) }; W.absen = W.absen.map(x => (x.id === a.id ? { ...x, keluar: stamp(), stokAkhir: v.stok || {}, konsumen: num(v.konsumen), sampling: v.sampling || {}, kompetitor: v.kompetitor || '', catatan: v.catatan || '', foto } : x)); save(); if (ui.lap) ui.lap.tab = ''; return { to: '/kerja/laporan/' + a.id, msg: 'Absen keluar tercatat' }; },
+    /* Jam absen sama dengan jam yang tertulis di foto. */
+    async masuk(v) { const o = outletOf(v), harga = Object.fromEntries(Object.entries(v.harga || {}).filter(([, n]) => num(n)).map(([k, n]) => [k, num(n)])), a = { id: uid('a'), spg: workId(), outletId: o.id, outlet: o.nama, kota: o.kota, tgl: C.localDay(shotAt(v.fArea)), masuk: shotAt(v.fArea).toISOString(), keluar: '', stok: Object.fromEntries(Object.entries(v.stok).map(([k, n]) => [k, num(n)])), harga, activity: v.activity, ket: v.ket || '', foto: { 'Foto masuk': await keep(v.fArea, 1000) }, gps: { masuk: await gpsOf(v.fArea) } }; W.harga[o.id] = { ...W.harga[o.id], ...harga }; W.absen = [a, ...W.absen]; save(); return { to: '/kerja/laporan/' + a.id, msg: 'Absen masuk tercatat' }; },
+    async jual(v) { const a = K.openShift(S, workId()); W.sales = [{ id: uid('s'), shift: a.id, spg: a.spg, outletId: a.outletId, outlet: a.outlet, tgl: today(), at: stamp(), produk: v.produk, qty: num(v.qty), harga: num(v.harga), foto: await keep(v.foto, 1000), gps: await gpsOf(v.foto) }, ...W.sales]; save(); return { to: workHome(), msg: 'Penjualan tercatat' }; },
+    async pulang(v) { const a = K.openShift(S, workId()), foto = { ...a.foto, 'Foto keluar': await keep(v.fArea, 1000) }, gps = { ...a.gps, keluar: await gpsOf(v.fArea) }; W.absen = W.absen.map(x => (x.id === a.id ? { ...x, keluar: shotAt(v.fArea).toISOString(), stokAkhir: v.stok || {}, konsumen: num(v.konsumen), sampling: v.sampling || {}, kompetitor: v.kompetitor || '', catatan: v.catatan || '', foto, gps } : x)); save(); if (ui.lap) ui.lap.tab = ''; return { to: '/kerja/laporan/' + a.id, msg: 'Absen keluar tercatat' }; },
     async event(v) {
       const c = C.clean(C.FORMS.event, v), o = outletOf(v), t = C.FORMS.event.totals(v);
       const notes = Object.fromEntries([['Support', c.support], ['Total botol sampling', t[0][1] ? t[0][1] + ' botol' : ''], ['Total botol support', t[1][1] ? t[1][1] + ' botol' : ''], ['Total budgeting event', t[3][1] ? rp(t[3][1]) : ''], ['Keterangan', c.ket]].filter(p => p[1]));
@@ -866,7 +896,9 @@ window.MAZE_WORK_VIEWS = function (h) {
 
   function results(k, q) { ui[k].q = q; if (k === 'outlet') { ui.outlet.n = STEP; return outletResults(); } return k === 'memo' ? memoResults() : posmResults(); }
   const place = d => { if (d.v.outlet_n) return d.v.outlet_n; const a = K.openShift(S, workId()); return a ? a.outlet : ''; };
-  async function onFile(f, d, file) { const o = S.outlets.find(q => q.nama === place(d)); return watermark(file, f.stamp, [place(d) || 'Outlet belum dipilih', o && (C.titleCase(o.kota) || o.alamat)].filter(Boolean).join(', '), C.titleCase((spgRow(workId()) || u()).name)); }
+  const stampInfo = (f, d) => { const a = K.openShift(S, workId()); return { stamp: f.stamp, name: C.titleCase((spgRow(workId()) || u()).name), outlet: place(d) || 'Outlet belum dipilih', from: f.stamp === 'ABSEN KELUAR' && a ? a.masuk : '' }; };
+  const onFile = (f, d, file, at) => watermark(file, stampInfo(f, d), at);
+  const onDuty = () => u().role === 'spg' && !!K.openShift(S, u().id), urgent = () => K.urgent(S, u());
   function onPick(d, k, v) { if (d.id === 'jual' && k === 'produk') { const a = K.openShift(S, workId()), n = num((a.harga || {})[v]); d.v.harga = n ? String(n) : ''; } }
   const memoOf = id => S.memos.find(m => m.id === id);
   const canMemo = m => m && (K.ownMemo(m, u()) || K.isOffice(u()));
@@ -877,5 +909,5 @@ window.MAZE_WORK_VIEWS = function (h) {
 
   const approverName = () => K.APPROVER_NAMES[K.approver(u())] || '';
   const shrink = async (file, max) => draw(await decode(file), max).toDataURL('image/jpeg', 0.72);
-  return { shrink, withStatus, formSpgAt, statusTabs, statusCard, viewStatus, memosBy, memoCards, soldBy, tasks, dutyText, outletsOf, outletTag, outletPanel, search, approverName, extraRows, rescope, ACT, SAVE, bell, notifList, home, viewMemos, viewMemo, viewPosm, viewOutlet, viewJourney, viewKlaim, viewAbsensi, klaimSection, viewKerja, viewNotif, meetCard, meeting, ctx, fieldHtml, shown, preset, guard, results, onFile, onPick, eventExtra, spgExtra };
+  return { gpsForm, stampOn, stampInfo, onDuty, urgent, shrink, withStatus, formSpgAt, statusTabs, statusCard, viewStatus, memosBy, memoCards, soldBy, tasks, dutyText, outletsOf, outletTag, outletPanel, search, approverName, extraRows, rescope, ACT, SAVE, bell, notifList, home, viewMemos, viewMemo, viewPosm, viewOutlet, viewJourney, viewKlaim, viewAbsensi, klaimSection, viewKerja, viewNotif, meetCard, meeting, ctx, fieldHtml, shown, preset, guard, results, onFile, onPick, eventExtra, spgExtra };
 };

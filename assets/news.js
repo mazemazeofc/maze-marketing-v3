@@ -6,13 +6,11 @@ window.MAZE_NEWS_VIEWS = function (h) {
   const { $, $$, esc, icon, store, fmt, shell, toast } = h, MAX = 6, NEW_DAYS = 7;
 
   /* ---------- tulisan ---------- */
-  const SAMPLE = [
-    { id: 'contoh-1', demo: true, pin: true, days: 0, title: 'Selamat datang di halaman Pengumuman', photos: ['media/asset16.webp'], body: 'Halaman ini tempat Admin Utama menulis kabar untuk semua tim, dari Nasional, PIC Area, sampai SPG.\n\nSetiap tulisan bisa memuat judul, isi, dan beberapa foto. Tulisan terbaru juga tampil di Beranda.\n\nTulisan ini hanya contoh dan bisa dihapus oleh Admin Utama.' },
-    { id: 'contoh-2', demo: true, days: 2, title: 'Contoh tulisan dengan beberapa foto', photos: ['media/asset41.webp', 'media/asset39.webp', 'media/asset49.webp'], body: 'Foto pertama menjadi sampul. Foto lainnya tampil di bawahnya dan bisa diperbesar.\n\nTulisan ini hanya contoh dan bisa dihapus oleh Admin Utama.' }
-  ];
-  let posts = store.get('news', null), draft = null;
-  if (!posts) posts = SAMPLE.map(({ days, ...p }) => ({ ...p, at: new Date(Date.now() - days * 864e5).toISOString() }));
-  const save = () => store.set('news', posts);
+  /* Tulisan contoh dari versi sebelumnya dibuang: tanpa pengumuman asli, bagian Pengumuman tidak tampil. */
+  const real = a => (a || []).filter(p => !p.demo);
+  let posts = real(store.get('news', null)), draft = null;
+  const save = () => { const ok = store.set('news', posts); h.refresh(); return ok; };
+  const any = () => posts.length > 0;
   /* Pengumuman satu baris dari versi sebelumnya ikut dipindahkan ke halaman ini. */
   function adopt(text) { posts = [{ id: 'n' + Date.now().toString(36), title: 'Pengumuman', body: text, photos: [], at: new Date().toISOString() }, ...posts]; return save(); }
 
@@ -42,6 +40,12 @@ window.MAZE_NEWS_VIEWS = function (h) {
     shell({ title: 'Pengumuman', active: 'news', back: '/news', body: `<article class="nwd${ph.length ? '' : ' text'}">${ph.length ? `<div class="nwd-p ex">${ph.map((s, i) => h.zoom(s, `${p.title}, foto ${i + 1}`)).join('')}</div>` : ''}
       <div class="nwd-t card"><div class="tags">${tags(p)}</div><h2>${esc(p.title)}</h2><p class="muted small">${esc(fmt(dayOf(p), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))} · Admin Utama${p.edited ? ' · Diperbarui' : ''}</p><div class="nwd-b">${text(p.body)}</div>
       ${canEdit() ? `<div class="btns"><a class="btn" href="#/news/ubah/${esc(p.id)}">${icon('pencil')}Ubah</a><button type="button" class="btn" data-act="newsdel" data-id="${esc(p.id)}">${icon('x')}Hapus</button></div>` : ''}</div></article>` });
+  }
+  /* Di HP pengumuman hanya satu baris teks berjalan; kartu bergambar tampil mulai lebar tablet. */
+  function ticker() {
+    const a = sorted().slice(0, 3); if (!a.length) return '';
+    const t = a.map(p => `<b>${esc(p.title)}</b> ${esc(brief(p).slice(0, 140))}`).join('<i></i>'), n = a.reduce((s, p) => s + p.title.length + Math.min(140, brief(p).length), 0);
+    return `<a class="ntick" href="#/news${a.length === 1 ? '/' + esc(a[0].id) : ''}" aria-label="Pengumuman: ${esc(a.map(p => p.title).join(', '))}">${icon('megaphone')}<span class="tk-v" aria-hidden="true"><span class="tk-r" style="--t:${Math.max(12, Math.round(n / 7))}s"><span>${t}<i></i></span><span>${t}<i></i></span></span></span></a>`;
   }
   const home = () => { const p = sorted()[0]; return p ? `<section class="sec nwh"><div class="sec-h"><h2>Pengumuman</h2><a href="#/news">Lihat semua</a></div>${card(p, 0, false)}</section>` : ''; };
   const search = hit => posts.filter(p => hit(['pengumuman', p.title, p.body, when(p)].join(' ')));
@@ -110,9 +114,9 @@ window.MAZE_NEWS_VIEWS = function (h) {
   }
   setInterval(() => { beat(); h.tick(); }, BEAT);
   document.addEventListener('visibilitychange', () => { beat(); h.tick(); });
-  addEventListener('storage', e => { if (e.key === 'mazev3.presence') h.tick(); if (e.key === 'mazev3.news') posts = store.get('news', posts); });
+  addEventListener('storage', e => { if (e.key === 'mazev3.presence') h.tick(); if (e.key === 'mazev3.news') { posts = real(store.get('news', posts)); h.refresh(); } });
 
   /* Dipakai app.js untuk memperingatkan sebelum tulisan yang belum disimpan ditinggalkan. */
   const pending = () => !!(draft && draft.dirty), discard = () => clearDraft();
-  return { pending, discard, view, home, search, todo, adopt, cover, when, ACT, beat, signOut, presence };
+  return { pending, discard, any, ticker, view, home, search, todo, adopt, cover, when, ACT, beat, signOut, presence };
 };
