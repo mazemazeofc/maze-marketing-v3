@@ -621,7 +621,7 @@ main.full{max-width:none}
 .chg{display:flex;align-items:center;gap:8px;margin-top:14px}.chg .bdg{font-size:14.5px;padding:7px 14px;border-radius:15px}.chg>.i{width:18px;height:18px;color:var(--ink-2)}
 .sreq .signs{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:12px;margin-top:16px}.sreq .by{display:block;margin-top:14px}.sreq>.who{margin-top:12px}.sreq>p{margin-top:12px}
 .stnow{display:flex;align-items:center;gap:12px}.stnow .g{flex:1;min-width:0}.stnow b,.stnow small{display:block}.stnow small{color:var(--ink-2)}
-.stc,.priv{margin-top:14px}.stc .btn{margin-top:12px}.stc p{margin-top:8px}.priv h2{display:flex;align-items:center;gap:9px;margin-bottom:6px}.priv h2 .i{width:20px;height:20px}
+.stm{display:none}.stm .btn{margin-top:0}.stm .muted+.btn{margin-top:10px}.stc,.priv{margin-top:14px}.stc .btn{margin-top:12px}.stc p{margin-top:8px}.priv h2{display:flex;align-items:center;gap:9px;margin-bottom:6px}.priv h2 .i{width:20px;height:20px}
 .btn.sm{min-height:42px;padding:0 14px;font-size:14px}.row .g .bdg{margin-top:5px}
 /* Putaran 10: jadwal kerja berulang dan Outlet Directory */
 .slots{display:grid;gap:14px;margin:6px 0 12px}
@@ -853,7 +853,7 @@ html:has(#fly[open]){overflow:hidden}
 #fly .nwd-p .shot:first-child{height:auto;align-self:start}#fly .nwd-p .shot:first-child img{aspect-ratio:auto}#fly .mdetail .foot{max-width:none;margin-left:0}
 @media(min-width:700px){#fly .foot{bottom:-32px}}@media(min-width:1100px){#fly .foot{bottom:-36px}}
 @media(max-width:699px){.facts .kv div,.facts .kv div:nth-child(2){flex-basis:132px;padding:15px 16px}
-  .bento:has(.bfoto) .bcol{display:contents}.bento:has(.bfoto) .bcol>*{order:3}.bento .bcol>.bfoto{order:0;aspect-ratio:1/1.02}.bento .bcol>.bhero{order:1}.bento .bcol>.ctk{order:2}}
+  .bento:has(.bfoto) .bcol{display:contents}.bento:has(.bfoto) .bcol>*{order:3}.bento .bcol>.bfoto{order:0;aspect-ratio:1/.86}.bento .stc{display:none}.bento .stm{display:block;margin-top:16px}.bento .bcol>.bhero{order:1}.bento .bcol>.ctk{order:2}}
 
 /* Klaim Operasional */
 .pill.k-tunggu{background:var(--wait-bg);color:var(--wait)}.pill.k-setuju{background:var(--fin-bg);color:var(--fin-ink)}.pill.k-bayar{background:var(--good-bg);color:var(--good)}.pill.k-tolak{background:var(--bad-bg);color:var(--bad)}.mtop .pill:is(.k-tunggu,.k-setuju,.k-bayar,.k-tolak){background:var(--bg)}.mtop.siap{background:var(--fin-bg)}
