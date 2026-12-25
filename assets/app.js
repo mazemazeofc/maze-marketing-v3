@@ -892,7 +892,7 @@
     const desc = `${f.help ? ` aria-describedby="${id}-h"` : ''}${e ? ' aria-invalid="true"' : ''}`;
     const help = f.help ? `<p class="help" id="${id}-h">${esc(f.help)}</p>` : '', err = `<p class="err" role="alert"${e ? '' : ' hidden'}>${esc(e || '')}</p>`;
     const input = (type, more = '') => `<input class="inp" id="${id}" data-f="${f.k}" type="${type}" value="${esc(x || '')}"${desc} ${more}>`;
-    const wrap = (html, multi) => (multi ? `<fieldset class="fld${e ? ' bad' : ''}${f.compact ? ' cmp' : ''}" data-w="${f.k}"><legend>${esc(f.label)}${req}</legend>${help}${html}${err}</fieldset>` : `<div class="fld${e ? ' bad' : ''}" data-w="${f.k}"><label for="${id}">${esc(f.label)}${req}</label>${help}${html}${err}</div>`);
+    const wrap = (html, multi) => (multi ? `<fieldset class="fld${e ? ' bad' : ''}${f.compact ? ' cmp' : ''}" data-w="${f.k}"><legend${f.quiet ? ' class="sr"' : ''}>${esc(f.label)}${req}</legend>${help}${html}${err}</fieldset>` : `<div class="fld${e ? ' bad' : ''}" data-w="${f.k}"><label for="${id}">${esc(f.label)}${req}</label>${help}${html}${err}</div>`);
     const opts = f.opts ? C.optsOf(f, c, d.v) : [], special = f.who === 'spg' ? spgField(f, d, opts, id, desc) : V.fieldHtml(f, d, c, id, desc);
     if (special) return wrap(special, f.who ? f.type === 'multi' : f.type !== 'outlet');
     switch (f.type) {

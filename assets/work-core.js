@@ -175,11 +175,11 @@
   }
 
   /* ---------- Journey Plan: rencana mingguan PIC dan realisasinya ---------- */
-  const JSTATE = { rencana: ['Direncanakan', 'tunggu'], ya: ['Terealisasi', 'setuju'], tidak: ['Tidak terealisasi', 'tolak'], lewat: ['Belum dilaporkan', 'lewat'], luar: ['Di luar rencana', 'k-tunggu'] };
-  const journeyState = (j, day = C.localDay()) => (j.luar ? 'luar' : j.jadi ? j.jadi : j.tgl < day ? 'lewat' : 'rencana');
+  const JSTATE = { rencana: ['Direncanakan', 'tunggu'], ya: ['Terealisasi', 'setuju'], tidak: ['Tidak terealisasi', 'tolak'], lewat: ['Belum dilaporkan', 'lewat'], luar: ['Kunjungan baru', 'k-tunggu'], lanjut: ['Lanjutan', 'k-setuju'] };
+  const journeyState = (j, day = C.localDay()) => (j.luar ? (j.lanjut ? 'lanjut' : 'luar') : j.jadi ? j.jadi : j.tgl < day ? 'lewat' : 'rencana');
   const weekOf = s => { const a = addDays(s, -((dateOf(s).getDay() + 6) % 7)); return [a, addDays(a, 6)]; };
-  /* Visit di luar rencana dihitung terpisah, jadi tidak mengubah persentase realisasi. */
-  const journeyStat = (js, day) => { const n = { total: 0, rencana: 0, ya: 0, tidak: 0, lewat: 0, luar: 0 }; js.forEach(j => { n[journeyState(j, day)] += 1; if (!j.luar) n.total += 1; }); return n; };
+  /* Kunjungan baru dan lanjutan (luar: 1) dihitung terpisah, jadi tidak mengubah persentase realisasi. */
+  const journeyStat = (js, day) => { const n = { total: 0, rencana: 0, ya: 0, tidak: 0, lewat: 0, luar: 0, lanjut: 0 }; js.forEach(j => { n[journeyState(j, day)] += 1; if (!j.luar) n.total += 1; }); return n; };
   /* Minggu yang wajib diisi: minggu ini, dan minggu depan mulai hari Jumat. */
   function weeksDue(js, day = C.localDay()) {
     const now = weekOf(day), next = weekOf(addDays(day, 7)), has = ([a, b]) => js.some(j => !j.luar && j.tgl >= a && j.tgl <= b);
@@ -187,6 +187,17 @@
   }
   const dayName = s => dateOf(s).toLocaleDateString('id-ID', { weekday: 'long' });
   const clockOf = iso => { const d = new Date(iso), p = n => String(n).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}`; };
+  /* Kunci tempat: outlet terdaftar, atau nama yang diketik PIC. */
+  const placeKey = j => j.outletId || (j.jenis === JENIS[0] ? '' : '=' + norm(j.lokasi));
+  /* Tempat yang pernah dikunjungi, kunjungan terakhir saja, terbaru di atas. Outlet yang ditemukan saat mencari outlet baru ikut masuk. */
+  function lastVisits(js) {
+    const at = j => j.jam || j.tglReal || j.tgl, by = new Map(), add = (key, nama, j) => { const p = by.get(key); if (key && nama && (!p || at(p.j) < at(j))) by.set(key, { key, nama, j }); };
+    js.filter(j => j.jadi === 'ya').forEach(j => { add(placeKey(j), j.outlet || j.lokasi, j); list(j.temuan).forEach(t => add(t.id, t.nama, j)); });
+    return [...by.values()].sort((a, b) => (at(a.j) < at(b.j) ? 1 : -1));
+  }
+  const visitsAt = (js, key) => (key ? js.filter(j => j.jadi === 'ya' && (placeKey(j) === key || list(j.temuan).some(t => t.id === key))).sort((a, b) => ((a.jam || a.tglReal) < (b.jam || b.tglReal) ? 1 : -1)) : []);
+  /* Jarak dua titik GPS dalam meter. */
+  function jarak(a, b) { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return Math.hypot(x, y) * 6371000; }
   /* Teks untuk grup WhatsApp: nama tempat, daftar kegiatan, PIC yang ditemui, dan lokasi. */
   function visitText(j) {
     const acts = list(j.kegiatan), more = String((acts.length ? j.catatan : j.hasil) || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
@@ -196,10 +207,10 @@
   function journeySheets(js, pics, from, to) {
     const rows = [...js].sort((a, b) => (a.tgl < b.tgl ? -1 : a.tgl > b.tgl ? 1 : a.pic.localeCompare(b.pic)));
     return [
-      { name: 'Rincian', title: 'JOURNEY PLAN PIC AREA', sub: `Periode ${rangeText([from, to])}`, heads: [['No', 6], ['Tanggal rencana', 15], ['Hari', 10], ['PIC Area', 24], ['Jenis kegiatan', 19], ['Outlet / tempat', 28], ['Area / kota', 20], ['Keterangan rencana', 40], ['Status', 20], ['Tanggal kunjungan', 15], ['Jam foto', 10], ['Kegiatan', 34], ['PIC outlet ditemui', 26], ['Keterangan kunjungan', 40], ['Outlet baru ditemukan', 30], ['Status outlet', 18], ['Alasan tidak terealisasi', 34], ['Lokasi foto (Google Maps)', 44]],
-        rows: rows.map((j, i) => [i + 1, j.luar ? '' : { d: j.tgl }, dayName(j.tgl), j.pic, j.jenis, j.outlet || (j.luar ? j.lokasi : ''), j.luar && !j.outlet ? '' : j.lokasi || '', j.ket || '', { t: JSTATE[journeyState(j)][0], c: journeyState(j) }, j.tglReal ? { d: j.tglReal } : '', j.jam ? clockOf(j.jam) : '', list(j.kegiatan).join(', '), j.ditemui || '', j.kegiatan ? j.catatan || '' : j.hasil || '', list(j.temuan).map(t => t.nama).join(', '), j.status || '', j.alasan || '', j.gps ? { url: mapsUrl(j.gps), text: 'Buka Google Maps' } : '']) },
-      { name: 'Rekap per PIC', title: 'REKAP REALISASI PER PIC', sub: `Periode ${rangeText([from, to])}`, heads: [['PIC Area', 28], ['Rencana', 12], ['Terealisasi', 14], ['Tidak terealisasi', 18], ['Belum dilaporkan', 18], ['Masih direncanakan', 20], ['Realisasi %', 13], ['Visit di luar rencana', 20]],
-        rows: pics.map((p, i) => { const s = journeyStat(js.filter(j => norm(j.pic) === norm(p))), n = i + 5; return [p, s.total, s.ya, s.tidak, s.lewat, s.rencana, { f: `IF(B${n}>0,C${n}/B${n},0)`, v: s.total ? s.ya / s.total : 0, pct: 1 }, s.luar]; }) }
+      { name: 'Rincian', title: 'JOURNEY PLAN PIC AREA', sub: `Periode ${rangeText([from, to])}`, heads: [['No', 6], ['Tanggal rencana', 15], ['Hari', 10], ['PIC Area', 24], ['Jenis kegiatan', 19], ['Outlet / tempat', 28], ['Area / kota', 20], ['Keterangan rencana', 40], ['Status', 20], ['Lanjutan dari', 15], ['Tanggal kunjungan', 15], ['Jam foto', 10], ['Kegiatan', 34], ['PIC outlet ditemui', 26], ['Keterangan kunjungan', 40], ['Outlet baru ditemukan', 30], ['Status outlet', 18], ['Alasan tidak terealisasi', 34], ['Lokasi foto (Google Maps)', 44]],
+        rows: rows.map((j, i) => [i + 1, j.luar ? '' : { d: j.tgl }, dayName(j.tgl), j.pic, j.jenis, j.outlet || (j.luar ? j.lokasi : ''), j.luar && !j.outlet ? '' : j.lokasi || '', j.ket || '', { t: JSTATE[journeyState(j)][0], c: journeyState(j) }, j.lanjutTgl ? { d: j.lanjutTgl } : '', j.tglReal ? { d: j.tglReal } : '', j.jam ? clockOf(j.jam) : '', list(j.kegiatan).join(', '), j.ditemui || '', j.kegiatan ? j.catatan || '' : j.hasil || '', list(j.temuan).map(t => t.nama).join(', '), j.status || '', j.alasan || '', j.gps ? { url: mapsUrl(j.gps), text: 'Buka Google Maps' } : '']) },
+      { name: 'Rekap per PIC', title: 'REKAP REALISASI PER PIC', sub: `Periode ${rangeText([from, to])}`, heads: [['PIC Area', 28], ['Rencana', 12], ['Terealisasi', 14], ['Tidak terealisasi', 18], ['Belum dilaporkan', 18], ['Masih direncanakan', 20], ['Realisasi %', 13], ['Kunjungan baru', 16], ['Lanjutan kunjungan', 19]],
+        rows: pics.map((p, i) => { const s = journeyStat(js.filter(j => norm(j.pic) === norm(p))), n = i + 5; return [p, s.total, s.ya, s.tidak, s.lewat, s.rencana, { f: `IF(B${n}>0,C${n}/B${n},0)`, v: s.total ? s.ya / s.total : 0, pct: 1 }, s.luar, s.lanjut]; }) }
     ];
   }
   /* ---------- Absensi dan izin SPG ----------
@@ -421,10 +432,9 @@
 
   const DOC = { accept: 'image/jpeg,image/png,image/webp,application/pdf', hint: 'Foto atau PDF' };
 
-  /* Bukti Visit PIC: rencana dari Journey Plan, atau 'luar' untuk visit di luar rencana. pjenis = jenis kegiatan rencana yang dipilih. */
-  const VISIT = ['Kunjungan outlet', 'Cari outlet baru', 'Meeting distributor', 'Antar barang / PoSM', 'Event', 'Lainnya'];
-  const KEGIATAN = ['Relationship', 'Monitoring product', 'Diskusi aktivitas', 'Cek PoSM', 'Penawaran', 'Follow up kontrak', 'Lainnya'];
-  const isLuar = v => v.rencana === 'luar', atOutlet = v => (isLuar(v) ? v.jenis === VISIT[0] : !!v.rencana && v.pjenis === JENIS[1]), notOutlet = v => (isLuar(v) ? !!v.jenis && v.jenis !== VISIT[0] : !!v.rencana && v.pjenis === JENIS[0]);
+  /* Bukti Visit PIC: rencana = id rencana dari Journey Plan, 'lanjut' (tempat yang pernah dikunjungi), atau 'baru'. pjenis = jenis kegiatan rencana yang dipilih. */
+  const KEGIATAN = ['Relationship', 'Monitoring product', 'Diskusi aktivitas', 'Cek PoSM', 'Penawaran', 'Follow up kontrak', 'Cari outlet baru', 'Meeting distributor', 'Antar barang', 'Event', 'Lainnya'];
+  const picked = v => !!v.rencana && (v.rencana !== 'baru' || !!v.outlet), cari = v => v.pjenis === JENIS[0];
   const FORMS = {
     memo: {
       title: 'Memo Recon', icon: 'file-spreadsheet', target: 'Memo Recon', roles: ['admin', 'pic'], first: 1,
@@ -594,17 +604,14 @@
       title: 'Bukti Visit', icon: 'camera', target: 'Journey Plan', roles: ['pic'], hidden: 1, done: 'Bukti visit', quick: 1, cancel: '/journey',
       steps: [{ title: 'Bukti Visit', fields: [
         opt('foto', 'Foto visit', 'file', { req: 1, stamp: 'VISIT PIC', compact: 1 }),
-        opt('rencana', 'Visit ini untuk rencana yang mana?', 'visitplan', { req: 1 }),
-        opt('jenis', 'Jenis visit', 'one', { req: 1, opts: VISIT, show: isLuar }),
-        opt('outlet', 'Outlet', 'outlet', { req: 1, show: v => isLuar(v) && v.jenis === VISIT[0], help: 'Bisa tambah outlet baru jika belum ada.' }),
-        opt('tempat', 'Nama tempat atau keperluan', 'text', { req: 1, max: 40, show: v => isLuar(v) && !!v.jenis && v.jenis !== VISIT[0], help: 'Tertulis di kanan atas foto.' }),
-        opt('kegiatan', 'Kegiatan', 'multi', { req: 1, opts: KEGIATAN, show: atOutlet }),
-        opt('lain', 'Kegiatan lainnya', 'text', { req: 1, show: v => atOutlet(v) && list(v.kegiatan).includes('Lainnya') }),
-        opt('ditemui', 'PIC outlet yang ditemui', 'text', { req: 1, show: atOutlet }),
-        opt('catatan', 'Catatan', 'textarea', { show: atOutlet }),
-        opt('ket', 'Keterangan', 'textarea', { req: 1, show: v => notOutlet(v), help: 'Siapa yang ditemui dan apa hasilnya.' }),
-        opt('temuan', 'Outlet baru yang ditemukan', 'outlets', { show: v => (isLuar(v) ? v.jenis : v.pjenis) === 'Cari outlet baru', help: 'Tambahkan outlet yang ditemukan supaya masuk Outlet Directory.' }),
-        opt('status', 'Status outlet sekarang', 'one', { show: atOutlet, opts: OUTLET_STATUS, help: 'Mengubah Status Outlet di Outlet Directory.' })
+        opt('rencana', 'Pilihan visit', 'visitone', { req: 1, quiet: 1 }),
+        opt('outlet', 'Outlet atau tempat', 'outlet', { req: 1, bebas: 1, show: v => v.rencana === 'baru' }),
+        opt('kegiatan', 'Kegiatan', 'multi', { req: 1, opts: KEGIATAN, show: picked }),
+        opt('lain', 'Kegiatan lainnya', 'text', { req: 1, show: v => picked(v) && list(v.kegiatan).includes('Lainnya') }),
+        opt('ditemui', 'PIC yang ditemui', 'text', { req: 1, show: v => picked(v) && !cari(v) }),
+        opt('catatan', 'Catatan', 'textarea', { show: picked }),
+        opt('temuan', 'Outlet baru yang ditemukan', 'outlets', { show: v => picked(v) && list(v.kegiatan).includes('Cari outlet baru'), help: 'Tambahkan outlet yang ditemukan supaya masuk Outlet Directory.' }),
+        opt('status', 'Status outlet sekarang', 'one', { show: v => picked(v) && !cari(v) && !/^=/.test(v.outlet || ''), opts: OUTLET_STATUS, help: 'Mengubah Status Outlet di Outlet Directory.' })
       ] }]
     },
     jadwal: {
@@ -743,5 +750,5 @@
     return upgrade(W, spgRows);
   }
 
-  return { VISIT, visitText, mapsUrl, urgent, IZIN, izinState, izinAt, daysOf, hadirBulan, KSTATE, klaimState, klaimSum, klaimItems, klaimError, klaimStat, klaimSheets, ownKlaim, canTransfer, JENIS, AREA_BARU, JSTATE, journeyState, journeyStat, journeySheets, weekOf, weeksDue, addDays, POLA, HARI, slotDays, rangeText, expandJadwal, jadwalOf, nextSlot, baseOutlets, packWork, openWork, isAdmin, openKeys, canTarget, canOutlet, SPG_STATUS, spgStatus, canPropose, applyStatus, lastAt, posmApprover, docLink, docName, KONTRAK, contractOf, contractReady, REPORT_ORDER, reportRows, reportText, upgrade, CFG, APPROVER_NAMES, BOTTLE_COLS, STATE, approver, isFinance, isLogistik, isOffice, memoState, stampText, ownMemo, canSeeMemo, seesFinance, bottleValue, actualValue, finDone, decide, monthName, periodeText, nextMemoNo, memoSheets, memoRow, memoEvent, scope, todo, salesStat, openShift, stockNow, monthOf, PROVINSI, seed };
+  return { lastVisits, visitsAt, placeKey, jarak, visitText, mapsUrl, urgent, IZIN, izinState, izinAt, daysOf, hadirBulan, KSTATE, klaimState, klaimSum, klaimItems, klaimError, klaimStat, klaimSheets, ownKlaim, canTransfer, JENIS, AREA_BARU, JSTATE, journeyState, journeyStat, journeySheets, weekOf, weeksDue, addDays, POLA, HARI, slotDays, rangeText, expandJadwal, jadwalOf, nextSlot, baseOutlets, packWork, openWork, isAdmin, openKeys, canTarget, canOutlet, SPG_STATUS, spgStatus, canPropose, applyStatus, lastAt, posmApprover, docLink, docName, KONTRAK, contractOf, contractReady, REPORT_ORDER, reportRows, reportText, upgrade, CFG, APPROVER_NAMES, BOTTLE_COLS, STATE, approver, isFinance, isLogistik, isOffice, memoState, stampText, ownMemo, canSeeMemo, seesFinance, bottleValue, actualValue, finDone, decide, monthName, periodeText, nextMemoNo, memoSheets, memoRow, memoEvent, scope, todo, salesStat, openShift, stockNow, monthOf, PROVINSI, seed };
 });
