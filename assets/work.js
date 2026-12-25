@@ -736,7 +736,12 @@ window.MAZE_WORK_VIEWS = function (h) {
   const statusTabs = page => { const n = S.statusReq.filter(q => (K.approver(u()) || K.isAdmin(u()) ? needMe(q) : K.memoState(q) === 'tunggu')).length; return `<div class="thead"><div class="chips"><a class="chip" href="#/spg"${page ? '' : ' aria-current="true"'}>Daftar SPG</a><a class="chip" href="#/spg/status"${page ? ' aria-current="true"' : ''}>Pengajuan status${n ? ` <b class="n">${n}</b>` : ''}</a></div>${h.canFill('spg') ? h.addBtn('forms/spg', 'Tambah SPG') : ''}</div>`; };
   /* Kartu di profil SPG: status sekarang, tombol ajukan, dan pengajuan yang sedang berjalan. */
   function statusCard(r, atas) {
-    const q = waiting(r.id), can = K.canPropose(u(), r); if (!q && !can) return '';
+    const q = waiting(r.id), can = K.canPropose(u(), r);
+    if (!q && !can) {
+      if (u().role !== 'pic') return '';
+      const lead = [].concat(r.leader || []).map(n => String(n).split(' - ')[0]).filter(Boolean).join(', '), t = `<p class="muted">Perubahan status SPG ini diajukan oleh PIC Leader${lead ? `, yaitu <b>${esc(lead)}</b>` : '-nya'}.</p>`;
+      return atas ? `<div class="stm">${t}</div>` : `<section class="card stc"><span class="mh"><h2>Status SPG</h2>${h.badge(K.spgStatus(r))}</span>${t}</section>`;
+    }
     /* Di HP kartunya jauh di bawah foto dan data, jadi isinya dipasang tepat di bawah nama. */
     if (atas) return `<div class="stm">${q ? `<p class="muted">Menunggu persetujuan menjadi ${esc(q.ke)}.</p><a class="btn full" href="#/spg/status">Lihat pengajuan</a>` : `<button type="button" class="btn p full" data-act="ajustatus" data-id="${esc(r.id)}">${icon('pencil')}Ajukan perubahan status</button>`}</div>`;
     return `<section class="card stc"><span class="mh"><h2>Status SPG</h2>${h.badge(K.spgStatus(r))}</span>${q ? `<p class="muted">Menunggu persetujuan menjadi ${esc(q.ke)}.</p><a class="btn full" href="#/spg/status">Lihat pengajuan</a>` : `<button type="button" class="btn full" data-act="ajustatus" data-id="${esc(r.id)}">${icon('pencil')}Ajukan perubahan status</button>`}</section>`;

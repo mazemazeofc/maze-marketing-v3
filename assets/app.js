@@ -1153,6 +1153,6 @@
   if (SHARE) keyFits(store.get('adminkey', null)).catch(() => false).then(ok => { adminOpen = ok; begin(); }); else begin();
   if ('serviceWorker' in navigator && /^http/.test(location.protocol)) {
     const m = document.createElement('link'); m.rel = 'manifest'; m.href = 'manifest.webmanifest'; document.head.append(m);
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   }
 })();
