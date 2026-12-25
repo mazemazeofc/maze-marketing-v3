@@ -29,7 +29,7 @@ window.MAZE_WORK_VIEWS = function (h) {
   async function keep(file, max = 720) { if (!file) return ''; try { return putImg(draw(await decode(file), max).toDataURL('image/jpeg', 0.68)); } catch { return ''; } }
   /* Cap foto: nama SPG, kotak label dan jam, hari dan tanggal di kiri bawah, nama outlet di kanan atas.
    * Absen Pulang ditambah blok Bertugas dan Kerja. Jam diambil saat foto dibuat; lokasi GPS menyusul. */
-  const CAP = { 'ABSEN MASUK': ['Absen Masuk', '#12934f'], 'ABSEN KELUAR': ['Absen Pulang', '#1c5fd4'], 'BUKTI PENJUALAN': ['Penjualan', '#b42142'], 'KUNJUNGAN PIC': ['Kunjungan', '#6b3fc0'] };
+  const CAP = { 'ABSEN MASUK': ['Absen Masuk', '#12934f'], 'ABSEN KELUAR': ['Absen Pulang', '#1c5fd4'], 'BUKTI PENJUALAN': ['Penjualan', '#b42142'], 'VISIT PIC': ['Visit', '#6b3fc0'] };
   const jam = d => new Date(d).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace('.', ':');
   function stampOn(g, W0, H0, { stamp: key, name, outlet, from, at }) {
     const [label, color] = CAP[key] || [key, '#b42142'], F = (w, n) => `${w} ${n}px Jakarta, sans-serif`, X = 44, block = from ? 172 : 0, k = W0 / 1080, W = 1080, H = H0 / k;
@@ -156,7 +156,7 @@ window.MAZE_WORK_VIEWS = function (h) {
       ${m.ev && seesEvent ? `<section class="card"><h2>Jadwal Event</h2>${zoom(img(m.ev.flyer), 'Flyer ' + m.event)}${kv([['Tanggal acara', fmt(m.ev.tglEvent, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })], ['Guest star atau DJ', m.ev.guest], ['SPG reguler', { html: list(m.ev.spgReguler).length ? `<span class="whos">${list(m.ev.spgReguler).map(n => who(n, { kind: 'spg', area: m.area, from: 'event' })).join('')}</span>` : '' }], ['SPG event', m.ev.namaSpg], ['Bartender', m.ev.namaBar], ['Dokumentasi', list(m.ev.dok).join(', ')], ['Keterangan', m.ev.ketEvent]])}${st === 'setuju' ? `<a class="btn full" href="#/event/ev-${m.id}">${icon('calendar-days')}Buka di Jadwal Event</a>` : '<p class="muted small">Masuk ke Jadwal Event setelah disetujui.</p>'}</section>` : ''}`]])}
       ${mine ? `<div class="foot"><button type="button" class="btn" data-act="deny" data-id="${m.id}">${icon('x')}Tolak</button><button type="button" class="btn p" data-act="approve" data-id="${m.id}">${icon('check')}Setujui</button></div>` : ''}</article>` });
   }
-  function saveFile(bytes, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+  function saveFile(bytes, name, type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type })); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
   /* Dokumen realisasi: gambar diperbesar di tempat, PDF dibuka di tab baru. */
   function docSlot(label, d) {
     const src = d ? img(d.src) : '', pdf = /^data:application\/pdf/.test(src);
@@ -299,27 +299,47 @@ window.MAZE_WORK_VIEWS = function (h) {
   const journeyPick = st => { const s = journeyUi(); return S.journey.filter(j => j.tgl >= s.from && j.tgl <= s.to && (!s.pic || j.pic === s.pic) && (!st || K.journeyState(j) === st)).sort((a, b) => (a.tgl < b.tgl ? -1 : a.tgl > b.tgl ? 1 : a.at < b.at ? -1 : 1)); };
   /* Kota dari outlet di areanya, ditambah area baru yang pernah ditulis PIC ini. */
   const lokasiList = () => [...new Set([...S.journey.filter(j => j.baru).map(j => j.lokasi), ...S.outlets.map(o => C.titleCase(o.kota || '')).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
-  const JICON = { rencana: 'calendar-clock', ya: 'circle-check', tidak: 'circle-x', lewat: 'triangle-alert' };
+  const JICON = { luar: 'map-pin', rencana: 'calendar-clock', ya: 'circle-check', tidak: 'circle-x', lewat: 'triangle-alert' };
   const thumbs = new WeakMap(), thumb = f => { if (!thumbs.has(f)) thumbs.set(f, URL.createObjectURL(f)); return thumbs.get(f); };
   const jpill = j => { const s = K.journeyState(j); return `<span class="pill ${K.JSTATE[s][1]}">${icon(JICON[s])}${K.JSTATE[s][0]}</span>`; };
+  const weekEnd = () => K.weekOf(today())[1];
+  /* Pilihan rencana di Bukti Visit: hari ini, yang terlewat, lalu sisa minggu ini. */
+  const visitPlans = () => { const a = S.journey.filter(j => !j.luar && !j.jadi && j.tgl <= weekEnd()), by = (x, y) => (x.tgl < y.tgl ? -1 : 1), t = today(); return [['Rencana hari ini', a.filter(j => j.tgl === t)], ['Belum dilaporkan', a.filter(j => j.tgl < t).sort(by).reverse()], ['Rencana berikutnya minggu ini', a.filter(j => j.tgl > t).sort(by)]].filter(g => g[1].length); };
+  function visitField(d, id) {
+    const x = d.v.rencana, row = (v, ic, t, s, i) => `<button type="button" class="vpl"${i ? '' : ` id="${id}"`} data-act="pickplan" data-v="${esc(v)}" aria-pressed="${x === v}"><span class="ico">${icon(ic)}</span><span class="g"><b>${esc(t)}</b><small>${esc(s)}</small></span>${icon(x === v ? 'circle-check' : 'chevron-right')}</button>`;
+    const plan = (j, i) => row(j.id, j.outletId ? 'store' : 'map-pin', j.outlet || j.lokasi, [j.tgl === today() ? '' : day(j.tgl), j.jenis, j.ket].filter(Boolean).join(' · '), i), luar = i => row('luar', 'route', 'Visit di luar rencana', 'Outlet lain atau kegiatan lain', i);
+    if (d.ref) { const j = S.journey.find(q => q.id === d.ref); return x === 'luar' ? luar(0) : j ? plan(j, 0) : ''; }
+    let n = 0; const gs = visitPlans(); return `${gs.length ? '' : '<p class="muted small">Tidak ada rencana yang menunggu di minggu ini.</p>'}${gs.map(([t, js]) => `<h3 class="vph">${t}</h3>${js.map(j => plan(j, n++)).join('')}`).join('')}<h3 class="vph">Tidak ada di rencana?</h3>${luar(n)}`;
+  }
+  function pickPlan(d, id) {
+    const v = d.v, j = S.journey.find(q => q.id === id), o = j && j.outletId && W.outlets.find(q => q.id === j.outletId); v.rencana = id; v.pjenis = j ? j.jenis : ''; delete d.errors.rencana;
+    delete v.outlet; delete v.outlet_n; v.ditemui = (o && o.picOutlet) || ''; restamp(d);
+  }
+  const visitPlace = v => { const j = v.rencana && v.rencana !== 'luar' && S.journey.find(q => q.id === v.rencana); return j ? j.outlet || j.lokasi : v.rencana !== 'luar' ? '' : v.jenis === K.VISIT[0] ? v.outlet_n || '' : String(v.tempat || '').trim(); };
+  /* Nama tempat di foto mengikuti pilihan terakhir; jam dan lokasi fotonya tetap. */
+  async function restamp(d) {
+    const p = d.v.foto; if (!p || !p.raw || p.place === visitPlace(d.v)) return;
+    const place = visitPlace(d.v), f = await onFile({ stamp: 'VISIT PIC' }, d, p.raw, p.at); if (d.v.foto !== p || place !== visitPlace(d.v)) return d.v.foto === p ? restamp(d) : undefined;
+    Object.assign(f, { gps: p.gps, fix: p.fix, place }); d.v.foto = f; const im = $('[data-w="foto"] .stamped img'); if (im && h.current() === d) im.src = thumb(f);
+  }
   function journeyCard(j) {
     const s = K.journeyState(j), mine = u().role === 'pic', b = (act, cls, ic, l) => `<button type="button" class="btn ${cls}" data-act="${act}" data-id="${esc(j.id)}">${icon(ic)}${l}</button>`;
     return `<article class="card jcard ${s}"><div class="jhead">${jpill(j)}${demo(j)}</div><small class="muted">${esc(j.jenis)}</small><h3>${j.outletId ? `<a href="#/outlet/${encodeURIComponent(j.outletId)}">${esc(j.outlet)}</a>` : esc(j.lokasi)}</h3>${j.outletId && j.lokasi ? `<p class="muted small">${esc(j.lokasi)}</p>` : j.baru ? '<p><span class="tag on">Area baru</span></p>' : ''}${mine ? '' : who(j.pic, { from: 'event', cls: 'sm' })}
-      <dl class="jd"><div><dt>Rencana</dt><dd>${esc(j.ket)}</dd></div>${s === 'ya' ? `<div><dt>Realisasi${j.tglReal !== j.tgl ? ', ' + esc(day(j.tglReal)) : ''}</dt><dd>${esc(j.hasil)}</dd></div>${j.status ? `<div><dt>Status outlet</dt><dd>${esc(j.status)}</dd></div>` : ''}${list(j.temuan).length ? `<div><dt>Outlet baru ditemukan</dt><dd>${j.temuan.map(t => `<a href="#/outlet/${encodeURIComponent(t.id)}">${esc(t.nama)}</a>`).join(', ')}</dd></div>` : ''}` : s === 'tidak' ? `<div><dt>Alasan tidak terealisasi</dt><dd>${esc(j.alasan)}</dd></div>` : ''}</dl>${j.foto && img(j.foto) ? zoom(img(j.foto), 'Foto kunjungan') : ''}${s === 'ya' ? gpsLink(j.gps, 'Lokasi foto') : ''}
-      ${!mine ? '' : `<div class="btns">${s === 'rencana' && j.tgl > today() ? '' : b('jreal', j.jadi ? '' : 'p', 'circle-check', j.jadi ? 'Ubah realisasi' : 'Isi realisasi')}${s === 'rencana' ? b('jedit', '', 'pencil', 'Ubah') + b('jdel', '', 'x', 'Hapus') : ''}</div>`}</article>`;
+      <dl class="jd">${j.luar ? '' : `<div><dt>Rencana</dt><dd>${esc(j.ket)}</dd></div>`}${j.jadi === 'ya' ? `<div><dt>${j.luar ? 'Visit' : 'Realisasi'}${j.jam ? `, ${esc(day(j.tglReal))} pukul ${esc(clock(j.jam))}` : j.tglReal !== j.tgl ? ', ' + esc(day(j.tglReal)) : ''}</dt><dd>${esc(list(j.kegiatan).join(', ') || j.hasil)}</dd></div>${j.ditemui ? `<div><dt>PIC outlet</dt><dd>${esc(j.ditemui)}</dd></div>` : ''}${list(j.kegiatan).length && j.catatan ? `<div><dt>Catatan</dt><dd>${esc(j.catatan)}</dd></div>` : ''}${j.status ? `<div><dt>Status outlet</dt><dd>${esc(j.status)}</dd></div>` : ''}${list(j.temuan).length ? `<div><dt>Outlet baru ditemukan</dt><dd>${j.temuan.map(t => `<a href="#/outlet/${encodeURIComponent(t.id)}">${esc(t.nama)}</a>`).join(', ')}</dd></div>` : ''}` : s === 'tidak' ? `<div><dt>Alasan tidak terealisasi</dt><dd>${esc(j.alasan)}</dd></div>` : ''}</dl>${j.foto && img(j.foto) ? zoom(img(j.foto), 'Foto kunjungan') : ''}${j.jadi === 'ya' ? gpsLink(j.gps, 'Lokasi foto') : ''}
+      ${!mine ? '' : `<div class="btns">${j.jadi === 'ya' ? b('jwa', 'p', 'whatsapp', 'Bagikan ke WhatsApp') + b('jvisit', '', 'pencil', 'Ubah') : (s === 'rencana' && j.tgl > weekEnd() ? '' : b('jvisit', 'p', 'camera', 'Foto visit')) + (s === 'rencana' && j.tgl > today() ? '' : b('jreal', '', 'circle-x', s === 'tidak' ? 'Ubah alasan' : 'Tidak terealisasi'))}${s === 'rencana' ? b('jedit', '', 'pencil', 'Ubah') + b('jdel', '', 'x', 'Hapus') : ''}</div>`}</article>`;
   }
   function viewJourney(id) {
-    if (id) { const j = S.journey.find(x => x.id === id); return j ? shell({ title: 'Rencana ' + fmt(j.tgl, { day: 'numeric', month: 'long' }), body: `<div class="bento n1 jone">${journeyCard(j)}</div>` }) : h.viewMissing(); }
+    if (id) { const j = S.journey.find(x => x.id === id); return j ? shell({ title: (j.jadi === 'ya' ? 'Visit ' : 'Rencana ') + fmt(j.tgl, { day: 'numeric', month: 'long' }), body: `<div class="bento n1 jone">${journeyCard(j)}</div>` }) : h.viewMissing(); }
     const s = journeyUi(), mine = u().role === 'pic', all = journeyPick(''), js = journeyPick(s.st), n = K.journeyStat(all), pics = journeyPics(), now = K.weekOf(today()), week = K.weekOf(s.from), isWeek = s.from === week[0] && s.to === week[1], name = !isWeek ? 'Periode dipilih' : s.from === now[0] ? 'Minggu ini' : s.from === K.addDays(now[0], 7) ? 'Minggu depan' : s.from === K.addDays(now[0], -7) ? 'Minggu lalu' : 'Minggu';
     const due = mine ? K.weeksDue(S.journey) : [], days = [...new Set(js.map(j => j.tgl))], sel = (k, l) => `<label class="ff"><span>${l}</span><input type="date" data-jsel="${k}" value="${esc(s[k])}"></label>`;
-    const per = p => { const t = K.journeyStat(S.journey.filter(j => j.pic === p && j.tgl >= s.from && j.tgl <= s.to)); return `<button type="button" class="row jpic" data-act="jpic" data-v="${esc(p)}" aria-pressed="${s.pic === p}">${face(h.person(p) || { name: p }, 'ph')}<span class="g"><b>${esc(C.titleCase(picShort(p)))}</b><small>${esc(p.split(' - ').slice(1).join(' - '))}</small>${t.total ? `<small>${t.ya} dari ${t.total} terealisasi${t.lewat ? `, ${t.lewat} belum dilaporkan` : ''}</small>` : ''}</span>${t.total ? `<b class="jpct">${Math.round(t.ya / t.total * 100)}%</b>` : '<span class="pill tolak">Belum isi rencana</span>'}</button>`; };
-    const kosong = pics.filter(p => !S.journey.some(j => j.pic === p && j.tgl >= s.from && j.tgl <= s.to)).length;
+    const per = p => { const t = K.journeyStat(S.journey.filter(j => j.pic === p && j.tgl >= s.from && j.tgl <= s.to)); return `<button type="button" class="row jpic" data-act="jpic" data-v="${esc(p)}" aria-pressed="${s.pic === p}">${face(h.person(p) || { name: p }, 'ph')}<span class="g"><b>${esc(C.titleCase(picShort(p)))}</b><small>${esc(p.split(' - ').slice(1).join(' - '))}</small>${t.total ? `<small>${t.ya} dari ${t.total} terealisasi${t.lewat ? `, ${t.lewat} belum dilaporkan` : ''}</small>` : ''}${t.luar ? `<small>${t.luar} visit di luar rencana</small>` : ''}</span>${t.total ? `<b class="jpct">${Math.round(t.ya / t.total * 100)}%</b>` : '<span class="pill tolak">Belum isi rencana</span>'}</button>`; };
+    const kosong = pics.filter(p => !S.journey.some(j => !j.luar && j.pic === p && j.tgl >= s.from && j.tgl <= s.to)).length;
     shell({ title: 'Journey Plan', active: 'journey', actions: mine ? `<span class="act-w"><button type="button" class="btn p" data-act="jplan">${icon('plus')}Tambah rencana</button></span>` : '', body: `${due.map(([a, b]) => `<section class="card jdue"><b>${icon('triangle-alert')}Rencana ${a === now[0] ? 'minggu ini' : 'minggu depan'} belum diisi</b><p>${esc(K.rangeText([a, b]))}. PIC wajib menulis rencana setiap minggu.</p><button type="button" class="btn p" data-act="jplan" data-tgl="${a > today() ? a : today()}">${icon('plus')}Isi rencana</button></section>`).join('')}
       <div class="fpanel mpanel jpanel"><div class="jweek"><button type="button" class="ib" data-act="jweek" data-d="-1" aria-label="Minggu sebelumnya">${icon('chevron-left')}</button><button type="button" class="jnow" data-act="jweek" data-d="0" aria-label="Kembali ke minggu ini"><b>${name}</b><small>${esc(K.rangeText([s.from, s.to]))}</small></button><button type="button" class="ib" data-act="jweek" data-d="1" aria-label="Minggu berikutnya">${icon('chevron-right')}</button></div>
       <div class="ffs">${sel('from', 'Dari tanggal')}${sel('to', 'Sampai tanggal')}</div><button type="button" class="btn xl full" data-act="jxls">${icon('file-spreadsheet')}Unduh Excel tanggal ini</button></div>
-      <section class="card jsum"><div class="jbig"><div class="huge">${n.ya}<small> / ${n.total} terealisasi</small></div>${bar(n.ya, n.total)}</div><div class="jn"><span class="ya"><b>${n.ya}</b>Terealisasi</span><span class="tidak"><b>${n.tidak}</b>Tidak terealisasi</span><span class="lewat"><b>${n.lewat}</b>Belum dilaporkan</span><span class="rencana"><b>${n.rencana}</b>Direncanakan</span></div></section>
-      ${mine ? '' : `<section class="sec"><div class="sec-h"><h2>Per PIC</h2>${kosong ? `<span class="muted small">${kosong} belum isi rencana</span>` : ''}</div><div class="grid g-list">${pics.map(p => [p, S.journey.filter(j => j.pic === p && j.tgl >= s.from && j.tgl <= s.to).length]).sort((a, b) => (b[1] > 0) - (a[1] > 0)).map(([p]) => per(p)).join('')}</div></section>`}
-      <section class="sec"><div class="sec-h"><h2>${s.pic ? 'Rencana ' + esc(C.titleCase(picShort(s.pic))) : 'Rencana dan realisasi'}</h2>${s.pic ? `<button type="button" class="link" data-act="jpic" data-v="${esc(s.pic)}">Semua PIC</button>` : ''}</div>${chips('jst', [['', 'Semua', all.length], ...['rencana', 'lewat', 'ya', 'tidak'].filter(k => n[k]).map(k => [k, K.JSTATE[k][0], n[k]])], s.st)}
+      <section class="card jsum"><div class="jbig"><div class="huge">${n.ya}<small> / ${n.total} terealisasi</small></div>${bar(n.ya, n.total)}</div><div class="jn"><span class="ya"><b>${n.ya}</b>Terealisasi</span><span class="tidak"><b>${n.tidak}</b>Tidak terealisasi</span><span class="lewat"><b>${n.lewat}</b>Belum dilaporkan</span><span class="rencana"><b>${n.rencana}</b>Direncanakan</span></div>${n.luar ? `<p class="jluar">${icon('map-pin')}<b>${n.luar}</b> visit di luar rencana</p>` : ''}</section>
+      ${mine ? '' : `<section class="sec"><div class="sec-h"><h2>Per PIC</h2>${kosong ? `<span class="muted small">${kosong} belum isi rencana</span>` : ''}</div><div class="grid g-list">${pics.map(p => [p, S.journey.filter(j => !j.luar && j.pic === p && j.tgl >= s.from && j.tgl <= s.to).length]).sort((a, b) => (b[1] > 0) - (a[1] > 0)).map(([p]) => per(p)).join('')}</div></section>`}
+      <section class="sec"><div class="sec-h"><h2>${s.pic ? 'Rencana ' + esc(C.titleCase(picShort(s.pic))) : 'Rencana dan realisasi'}</h2>${s.pic ? `<button type="button" class="link" data-act="jpic" data-v="${esc(s.pic)}">Semua PIC</button>` : ''}</div>${chips('jst', [['', 'Semua', all.length], ...['rencana', 'lewat', 'ya', 'tidak', 'luar'].filter(k => n[k]).map(k => [k, K.JSTATE[k][0], n[k]])], s.st)}
       ${days.length ? days.map(t => `<h3 class="jday">${esc(t === today() ? 'Hari ini, ' : '')}${esc(fmt(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</h3><div class="grid g-list jcards">${js.filter(j => j.tgl === t).map(journeyCard).join('')}</div>`).join('') : empty('Belum ada rencana', mine ? 'Tambahkan rencana mencari outlet baru atau kunjungan outlet.' : 'Rencana PIC di tanggal ini akan tampil di sini.', 'route')}</section>${mine ? `<button type="button" class="btn p fab" data-act="jplan">${icon('plus')}Tambah rencana</button>` : ''}` });
   }
 
@@ -550,6 +570,7 @@ window.MAZE_WORK_VIEWS = function (h) {
   function fieldHtml(f, d, c, id, desc) {
     const x = d.v[f.k];
     if (f.type === 'outlet') { const o = S.outlets.find(q => q.id === x), name = d.v[f.k + '_n']; return `<button type="button" class="inp picko" id="${id}" data-act="pickoutlet" data-k="${f.k}"${desc}>${icon('store')}<span class="g">${x ? `<b>${esc(name)}</b>${o ? `<small>${esc([C.titleCase(o.kota), o.type].filter(Boolean).join(' · ') || o.alamat || '')}</small>` : ''}` : 'Pilih outlet'}</span>${icon('chevron-right')}</button>`; }
+    if (f.type === 'visitplan') return visitField(d, id);
     if (f.type === 'slots') return slotsHtml(d, id);
     if (f.type === 'klaim') return klaimField(d, id);
     if (f.type === 'outlets') return `${list(x).map(k => { const o = S.outlets.find(q => q.id === k) || {}; return `<div class="card found"><span class="g"><b>${esc(o.nama)}</b><small>${esc([C.titleCase(o.kota || ''), o.type].filter(Boolean).join(' · '))}</small></span><button type="button" class="ib" data-act="delfound" data-v="${esc(k)}" aria-label="Hapus ${esc(o.nama)}">${icon('x')}</button></div>`; }).join('')}<button type="button" class="btn o full" id="${id}" data-act="pickoutlet" data-k="${f.k}">${icon('plus')}Tambah outlet</button>`;
@@ -594,8 +615,9 @@ window.MAZE_WORK_VIEWS = function (h) {
       + cs.map(c => `<button type="button" class="row" data-act="choose" data-v="=${esc(c)}"><span class="ico">${icon('building')}</span><span class="g"><b>${esc(c)}</b><small>Company Directory</small></span></button>`).join('') + (all.length > os.length ? `<p class="muted small">Masih ada ${(all.length - os.length).toLocaleString('id-ID')} outlet lain. Ketik nama atau kota untuk mencari.</p>` : '') || `<p class="muted">Outlet tidak ditemukan.${u().role === 'spg' || h.canFill('outlet') ? ' Tambahkan sebagai outlet baru.' : ' Outlet baru ditambahkan oleh PIC areanya.'}</p>`;
   }
   function setOutlet(d, k, o) {
-    if (d.id === 'realisasi' && k === 'temuan') { d.v.temuan = [...list(d.v.temuan).filter(x => x !== o.id), o.id]; return; }
+    if (d.id === 'visit' && k === 'temuan') { d.v.temuan = [...list(d.v.temuan).filter(x => x !== o.id), o.id]; return; }
     const v = d.v; v[k] = o.id; v[k + '_n'] = o.nama; delete d.errors[k];
+    if (d.id === 'visit') { v.ditemui = o.picOutlet || v.ditemui || ''; restamp(d); }
     /* Outlet diganti setelah foto diambil: capnya ditulis ulang, jam fotonya tetap. */
     if (v.fArea && v.fArea.raw) { const p = v.fArea; onFile({ stamp: 'ABSEN MASUK' }, d, p.raw, p.at).then(f => { if (v.fArea === p) { f.gps = p.gps; f.fix = p.fix; v.fArea = f; if (h.current() === d) h.redraw(); } }); }
     if (/^(event|design)$/.test(d.id) && o.kota) v.kota = C.titleCase(o.kota);
@@ -690,14 +712,25 @@ window.MAZE_WORK_VIEWS = function (h) {
       const bukti = await keepDoc(v.bukti, 'BUKTI TRANSFER KLAIM', { outlet: old.by }, v.tgl, old.bukti);
       W.klaim = W.klaim.map(k => (k.id === old.id ? { ...k, bukti, tglBayar: v.tgl, kirimAt: stamp() } : k)); save(); return { to: '/klaim/' + old.id, msg: 'Bukti transfer terkirim ke ' + C.titleCase(picShort(old.by)) };
     },
-    async realisasi(v, d) {
-      const old = S.journey.find(j => j.id === d.ref); if (!old) return { to: '/journey', msg: 'Rencana tidak ditemukan' };
-      const { jadi, tglReal, hasil, temuan, status, foto, gps, alasan, lapor, ...plan } = old, ok = v.jadi === 'Terealisasi', name = id => (W.outlets.find(o => o.id === id) || {}).nama || '';
-      const j = ok ? { ...plan, jadi: 'ya', tglReal: v.tglReal, hasil: v.hasil.trim(), lapor: stamp(), ...(list(v.temuan).length ? { temuan: v.temuan.map(id => ({ id, nama: name(id) })) } : {}), ...(v.status ? { status: v.status } : {}), ...(v.foto ? (v.foto.old ? { foto, ...(gps === undefined ? {} : { gps }) } : { foto: await keep(v.foto, 1000), gps: await gpsOf(v.foto) }) : {}) } : { ...plan, jadi: 'tidak', alasan: v.alasan.trim(), lapor: stamp() };
-      W.journey = W.journey.map(x => (x.id === old.id ? j : x));
-      if (ok && v.status && old.outletId) W.outlets = W.outlets.map(o => (o.id === old.outletId ? { ...o, status: v.status } : o));
-      if (!ok && v.ulang) W.journey = [...W.journey, { ...plan, id: uid('jp'), demo: 0, tgl: v.ulang, at: stamp() }];
-      save(); return { to: '/journey', msg: ok ? 'Tercatat terealisasi' : v.ulang ? 'Dicatat dan dijadwalkan ulang' : 'Tercatat tidak terealisasi' };
+    realisasi(v, d) {
+      const old = S.journey.find(j => j.id === d.ref); if (!old || old.jadi === 'ya') return { to: '/journey', msg: 'Rencana tidak ditemukan' };
+      const { alasan, lapor, jadi, ...plan } = old; W.journey = W.journey.map(x => (x.id === old.id ? { ...plan, jadi: 'tidak', alasan: v.alasan.trim(), lapor: stamp() } : x));
+      if (v.ulang) W.journey = [...W.journey, { ...plan, id: uid('jp'), demo: 0, tgl: v.ulang, at: stamp() }];
+      save(); return { to: '/journey', msg: v.ulang ? 'Dicatat dan dijadwalkan ulang' : 'Tercatat tidak terealisasi' };
+    },
+    /* Bukti Visit: rencana yang dipilih menjadi Terealisasi, atau tercatat sebagai visit di luar rencana. */
+    async visit(v, d) {
+      await restamp(d); const luar = v.rencana === 'luar', old = S.journey.find(j => j.id === (d.ref || v.rencana)), c = C.clean(C.FORMS.visit, v), name = id => (W.outlets.find(o => o.id === id) || {}).nama || '';
+      if (!luar && !old) return { to: '/journey', msg: 'Rencana tidak ditemukan' };
+      const at = v.foto.old ? null : shotAt(v.foto), tgl = at ? C.localDay(at) : old.tglReal, o = luar && c.outlet ? outletOf(v) : null, kegiatan = list(c.kegiatan).map(x => (x === 'Lainnya' ? c.lain.trim() : x)), catatan = String(c.catatan || '').trim();
+      const { alasan, status, temuan, hasil, kegiatan: k0, catatan: c0, ditemui, ...base } = old || {};
+      const j = { ...base, ...(luar ? { id: old ? old.id : uid('jv'), pic: u().rowName, luar: 1, tgl, jenis: c.jenis, outletId: o ? o.id : '', outlet: o ? o.nama : '', lokasi: o ? C.titleCase(o.kota || '') || o.area || '' : c.tempat.trim(), at: old ? old.at : stamp() } : {}),
+        jadi: 'ya', tglReal: tgl, lapor: stamp(), ...(at ? { jam: at.toISOString(), foto: await keep(v.foto, 1000), gps: await gpsOf(v.foto) } : {}),
+        ...(kegiatan.length ? { kegiatan, ditemui: c.ditemui.trim(), catatan, hasil: [kegiatan.join(', '), catatan].filter(Boolean).join('. ') } : { hasil: c.ket.trim() }),
+        ...(list(c.temuan).length ? { temuan: c.temuan.map(id => ({ id, nama: name(id) })) } : {}), ...(c.status ? { status: c.status } : {}) };
+      W.journey = old ? W.journey.map(x => (x.id === old.id ? j : x)) : [...W.journey, j];
+      if (c.status && j.outletId) W.outlets = W.outlets.map(x => (x.id === j.outletId ? { ...x, status: c.status } : x));
+      save(); showWeek(j.tgl); return { to: '/journey/' + j.id, msg: d.ref ? 'Bukti visit diperbarui' : luar ? 'Visit di luar rencana tercatat' : 'Rencana terealisasi' };
     },
     async ajuposm(v) {
       const c = C.clean(C.FORMS.ajuposm, v), o = outletOf(v), r = { id: uid('r'), by: u().rowName, at: stamp(), outlet: o.nama, kota: o.kota, area: o.area, butuh: c.butuh, alasan: c.alasan, items: [] };
@@ -733,7 +766,7 @@ window.MAZE_WORK_VIEWS = function (h) {
   }
 
   const setReq = (id, more) => { W.posmReq = W.posmReq.map(r => (r.id === id ? { ...r, ...more, done: stamp() } : r)); save(); };
-  const oldFile = name => Object.assign(new File([], name), { old: 1 });
+  const oldFile = (name, src = '') => Object.assign(new File([], name), { old: 1, src });
   const openForm = (id, v, more) => { drafts[id] = { v, errors: {}, sent: null, ...more }; (more && more.hop ? h.hop : go)('/forms/' + id); };
   /* Admin Utama memilih atas nama siapa keputusannya dicatat. */
   const askKey = m => (K.isAdmin(u()) && m ? `<form id="askForm"><h3>Atas nama</h3><div class="chips wrap">${K.openKeys(u(), m).map((x, i) => `<label class="chip" aria-pressed="${!i}"><input class="sr" type="radio" name="key" value="${x}"${i ? '' : ' checked'}>${K.APPROVER_NAMES[x]}</label>`).join('')}</div></form>` : '');
@@ -845,7 +878,26 @@ window.MAZE_WORK_VIEWS = function (h) {
     jpic(el) { const s = journeyUi(), v = el.dataset.v; s.pic = s.pic === v ? '' : v; h.redrawDir(b => b.dataset.act === 'jpic' && b.dataset.v === v); },
     jplan(el) { const s = journeyUi(), day = el.dataset.tgl || (s.from > today() ? s.from : today()), v = { tgl: day }; openForm('journey', v, { backTo: { hash: '/journey' } }); },
     jedit(el) { const j = S.journey.find(x => x.id === el.dataset.id); if (!j) return; openForm('journey', { jenis: j.jenis, tgl: j.tgl, ket: j.ket, ...(j.outletId ? { outlet: j.outletId, outlet_n: j.outlet } : { lokasi: j.lokasi }) }, { ref: j.id, backTo: { hash: '/journey' } }); },
-    jreal(el) { const j = S.journey.find(x => x.id === el.dataset.id); if (!j) return; openForm('realisasi', { jenis: j.jenis, outlet_n: j.outlet || j.lokasi, jadi: j.jadi === 'ya' ? 'Terealisasi' : j.jadi ? 'Tidak terealisasi' : '', tglReal: j.tglReal || (j.tgl < today() ? j.tgl : today()), hasil: j.hasil || '', temuan: list(j.temuan).map(t => t.id), status: j.status || '', alasan: j.alasan || '', ...(j.foto ? { foto: oldFile('Foto kunjungan sebelumnya') } : {}) }, { ref: j.id, backTo: { hash: '/journey' } }); },
+    jreal(el) { const j = S.journey.find(x => x.id === el.dataset.id); if (j) openForm('realisasi', { alasan: j.alasan || '' }, { ref: j.id, backTo: { hash: '/journey' } }); },
+    pickplan(el) { const d = h.current(); if (d.ref) return; pickPlan(d, el.dataset.v); h.saveDraft(d.id); h.redraw(); const b = $$('[data-act="pickplan"]').find(x => x.dataset.v === el.dataset.v); if (b) b.focus({ preventScroll: true }); },
+    /* Dari kartu Journey Plan: rencana yang belum selesai langsung membuka kamera, yang sudah selesai dibuka untuk diubah. */
+    jvisit(el) {
+      const j = S.journey.find(x => x.id === el.dataset.id); if (!j) return;
+      if (j.jadi !== 'ya') { const d = { id: 'visit', v: {}, errors: {}, sent: null }; pickPlan(d, j.id); return h.quickCam('visit', d); }
+      const std = C.FORMS.visit.steps[0].fields.find(f => f.k === 'kegiatan').opts, ks = list(j.kegiatan), lain = ks.find(x => !std.includes(x)) || '';
+      openForm('visit', { rencana: j.luar ? 'luar' : j.id, pjenis: j.luar ? '' : j.jenis, ...(j.luar ? { jenis: j.jenis, ...(j.outletId ? { outlet: j.outletId, outlet_n: j.outlet } : { tempat: j.lokasi }) } : {}), kegiatan: [...ks.filter(x => std.includes(x)), ...(lain ? ['Lainnya'] : [])], lain, ditemui: j.ditemui || '', catatan: j.kegiatan ? j.catatan || '' : j.outletId ? j.hasil || '' : '', ket: j.kegiatan ? '' : j.hasil || '', temuan: list(j.temuan).map(t => t.id), status: j.status || '', ...(img(j.foto) ? { foto: oldFile('Foto visit', img(j.foto)) } : {}) }, { ref: j.id, backTo: { hash: '/journey' } });
+    },
+    jwa(el) {
+      const j = S.journey.find(x => x.id === el.dataset.id), f = img(j.foto); if (!j) return;
+      openSheet('Bagikan ke WhatsApp', `<p class="muted">Foto dan teks sudah disiapkan. Anda memilih grupnya, lalu menekan kirim di WhatsApp.</p><div class="wab">${f ? `<img src="${esc(f)}" alt="Foto visit">` : ''}<p>${esc(K.visitText(j)).replace(/\n/g, '<br>')}</p></div>`, `<button type="button" class="btn" data-act="close">Nanti saja</button><button type="button" class="btn p" data-act="jwa2" data-id="${esc(j.id)}">${icon('whatsapp')}Buka WhatsApp</button>`);
+    },
+    /* HP: foto dan teks dikirim bersama lewat menu Bagikan. Browser tanpa fitur itu: teks dibuka di WhatsApp dan foto diunduh untuk dilampirkan. */
+    async jwa2(el) {
+      const j = S.journey.find(x => x.id === el.dataset.id), text = K.visitText(j), src = img(j.foto), name = `VISIT_${(j.outlet || j.lokasi).replace(/[^\w]+/g, '_')}_${j.tglReal}.jpg`;
+      const file = src && src.startsWith('data:') ? new File([Uint8Array.from(atob(src.split(',')[1]), c => c.charCodeAt(0))], name, { type: 'image/jpeg' }) : null;
+      if (file && matchMedia('(pointer:coarse)').matches && navigator.canShare && navigator.canShare({ files: [file], text })) { try { await navigator.share({ files: [file], text }); closeDialog(); } catch (e) { if (e.name !== 'AbortError') toast('Tidak bisa membuka menu Bagikan'); } return; }
+      window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener'); if (file) saveFile(file, name, 'image/jpeg'); closeDialog(() => toast(file ? 'Foto diunduh, lampirkan di WhatsApp' : 'Teks dibuka di WhatsApp'));
+    },
     jdel(el) { const j = S.journey.find(x => x.id === el.dataset.id); if (j) openSheet('Hapus rencana ini?', `<p>${esc(j.outlet || j.lokasi)}<br>${esc(fmt(j.tgl, { weekday: 'long', day: 'numeric', month: 'long' }))}</p>`, `<button type="button" class="btn" data-act="close">Kembali</button><button type="button" class="btn p" data-act="jdel2" data-id="${esc(j.id)}">Hapus</button>`); },
     jdel2(el) { const j = S.journey.find(x => x.id === el.dataset.id); closeDialog(() => { if (!j || u().role !== 'pic' || K.journeyState(j) !== 'rencana') return; W.journey = W.journey.filter(x => x.id !== j.id); save(); h.leave(); h.redraw(); toast('Rencana dihapus'); }); },
     jxls() { const s = journeyUi(), js = journeyPick(''); if (!js.length) return toast('Tidak ada data di tanggal ini'); saveFile(window.MAZE_XLSX.table(K.journeySheets(js, journeyPics().filter(p => !s.pic || p === s.pic), s.from, s.to)), `JOURNEY_PLAN_${(u().role === 'pic' ? u().rowName : s.pic || 'SEMUA PIC').replace(/[^\w]+/g, '_')}_${s.from}_${s.to}.xlsx`); toast('File Excel dibuat'); },
@@ -895,11 +947,12 @@ window.MAZE_WORK_VIEWS = function (h) {
   window.addEventListener('storage', e => { if (e.key !== 'mazev3.work' || !u()) return; load(); h.refresh(); if (!/^#\/(forms|login)/.test(location.hash) && !$('#sheet[open],#lb[open]')) h.redraw(); });
 
   function results(k, q) { ui[k].q = q; if (k === 'outlet') { ui.outlet.n = STEP; return outletResults(); } return k === 'memo' ? memoResults() : posmResults(); }
-  const place = d => { if (d.v.outlet_n) return d.v.outlet_n; const a = K.openShift(S, workId()); return a ? a.outlet : ''; };
-  const stampInfo = (f, d) => { const a = K.openShift(S, workId()); return { stamp: f.stamp, name: C.titleCase((spgRow(workId()) || u()).name), outlet: place(d) || 'Outlet belum dipilih', from: f.stamp === 'ABSEN KELUAR' && a ? a.masuk : '' }; };
+  const place = d => { if (d.id === 'visit') return visitPlace(d.v); if (d.v.outlet_n) return d.v.outlet_n; const a = K.openShift(S, workId()); return a ? a.outlet : ''; };
+  const stampInfo = (f, d) => { const a = K.openShift(S, workId()); return { stamp: f.stamp, name: C.titleCase(picShort((spgRow(workId()) || u()).name)), outlet: place(d) || (d.id === 'visit' ? '' : 'Outlet belum dipilih'), from: f.stamp === 'ABSEN KELUAR' && a ? a.masuk : '' }; };
   const onFile = (f, d, file, at) => watermark(file, stampInfo(f, d), at);
-  const onDuty = () => u().role === 'spg' && !!K.openShift(S, u().id), urgent = () => K.urgent(S, u());
-  function onPick(d, k, v) { if (d.id === 'jual' && k === 'produk') { const a = K.openShift(S, workId()), n = num((a.harga || {})[v]); d.v.harga = n ? String(n) : ''; } }
+  /* Tombol kamera di tengah menu bawah: penjualan untuk SPG yang bertugas, bukti visit untuk PIC Area. */
+  const camMode = () => (u().role === 'pic' ? 'visit' : u().role === 'spg' && K.openShift(S, u().id) ? 'jual' : ''), urgent = () => K.urgent(S, u());
+  function onPick(d, k, v) { if (d.id === 'visit' && k === 'jenis') restamp(d); if (d.id === 'jual' && k === 'produk') { const a = K.openShift(S, workId()), n = num((a.harga || {})[v]); d.v.harga = n ? String(n) : ''; } }
   const memoOf = id => S.memos.find(m => m.id === id);
   const canMemo = m => m && (K.ownMemo(m, u()) || K.isOffice(u()));
   const memosBy = name => S.memos.filter(m => m.pic === name).length;
@@ -909,5 +962,5 @@ window.MAZE_WORK_VIEWS = function (h) {
 
   const approverName = () => K.APPROVER_NAMES[K.approver(u())] || '';
   const shrink = async (file, max) => draw(await decode(file), max).toDataURL('image/jpeg', 0.72);
-  return { gpsForm, stampOn, stampInfo, onDuty, urgent, shrink, withStatus, formSpgAt, statusTabs, statusCard, viewStatus, memosBy, memoCards, soldBy, tasks, dutyText, outletsOf, outletTag, outletPanel, search, approverName, extraRows, rescope, ACT, SAVE, bell, notifList, home, viewMemos, viewMemo, viewPosm, viewOutlet, viewJourney, viewKlaim, viewAbsensi, klaimSection, viewKerja, viewNotif, meetCard, meeting, ctx, fieldHtml, shown, preset, guard, results, onFile, onPick, eventExtra, spgExtra };
+  return { gpsForm, stampOn, stampInfo, camMode, restamp, urgent, shrink, withStatus, formSpgAt, statusTabs, statusCard, viewStatus, memosBy, memoCards, soldBy, tasks, dutyText, outletsOf, outletTag, outletPanel, search, approverName, extraRows, rescope, ACT, SAVE, bell, notifList, home, viewMemos, viewMemo, viewPosm, viewOutlet, viewJourney, viewKlaim, viewAbsensi, klaimSection, viewKerja, viewNotif, meetCard, meeting, ctx, fieldHtml, shown, preset, guard, results, onFile, onPick, eventExtra, spgExtra };
 };

@@ -56,7 +56,7 @@
   /* Halaman Memo Recon, PoSM, dan kerja SPG ada di work.js. */
   const V = window.MAZE_WORK_VIEWS({
     $, $$, esc, icon, rp: n => rp(n), fmt: (a, b) => fmt(a, b), kv: a => kv(a), face: (a, b) => face(a, b), badge: t => badge(t), rail: (...a) => rail(...a), redrawDir: f => redrawDir(f), canFill: id => canFill(id), who: (...a) => who(...a), person: (...a) => person(...a), empty: (...a) => empty(...a), zoom: (...a) => zoom(...a), wa: a => wa(a), copy: (a, b) => copy(a, b), areaText: a => areaText(a), today: () => today(),
-    shell: o => shell(o), addBtn: (...a) => addBtn(...a), openSheet: (...a) => openSheet(...a), closeDialog: f => closeDialog(f), go: a => go(a), hop: a => hop(a), toast: a => toast(a), store, drafts, ui, refresh, redraw: f => redraw(f), render: k => render(k), current: () => current(), saveDraft: id => saveDraft(id), viewMissing: () => viewMissing(),
+    shell: o => shell(o), quickCam: (...a) => quickCam(...a), addBtn: (...a) => addBtn(...a), openSheet: (...a) => openSheet(...a), closeDialog: f => closeDialog(f), go: a => go(a), hop: a => hop(a), toast: a => toast(a), store, drafts, ui, refresh, redraw: f => redraw(f), render: k => render(k), current: () => current(), saveDraft: id => saveDraft(id), viewMissing: () => viewMissing(),
     fieldOf: (d, k) => C.stepsOf(C.FORMS[d.id], d.v).flatMap(x => x.fields).find(f => f.k === k), of: k => of(k), contactBox: (...a) => contactBox(...a), crew: a => crew(a), spgLabel: r => spgLabel(r), bento: (...a) => bento(...a), tile: (...a) => tile(...a), media: (...a) => media(...a), facts: a => facts(a), leave: () => closeFly(), newsTodo: x => (pages.includes('news') ? N.todo(x) : []), get inFly() { return fly.open; }, get user() { return user; }, get pages() { return pages; }
   });
   const N = window.MAZE_NEWS_VIEWS({
@@ -214,10 +214,11 @@
   const stampField = (d, k) => C.stepsOf(C.FORMS[d.id], d.v).flatMap(s => s.fields).find(f => f.k === k);
   const putStamp = (d, k, file, at = new Date(), gps = takeFix(at)) => V.onFile(stampField(d, k), d, file, at).then(f => { f.gps = gps; gps.then(g => { f.fix = g; const el = $('#gps-' + k); if (el && d.v[k] && d.v[k].gps === gps) el.innerHTML = V.gpsForm(d.v[k]); }); d.v[k] = f; d.dirty = 1; delete d.errors[k]; }, () => { toast('File ini bukan foto yang bisa dibaca'); throw new Error('foto'); });
   const camField = (d, k) => openCam(stampField(d, k).label, V.stampInfo(stampField(d, k), d), (file, at, gps) => putStamp(d, k, file, at, gps).then(() => redraw(`[data-act="cam"][data-k="${k}"]`), () => {}));
-  /* Tombol kamera di tengah menu SPG: foto dahulu, lalu isian penjualan terbuka dengan foto yang sudah terisi. */
-  function quickSale() {
-    const d = draftOf('jual'); d.id = 'jual';
-    openCam('Foto penjualan', V.stampInfo(stampField(d, 'foto'), d), (file, at, gps) => { const x = drafts.jual = drafts.jual || d; putStamp(x, 'foto', file, at, gps).then(() => { if (location.hash === '#/forms/jual') return redraw(); go('/forms/jual'); }, () => {}); });
+  /* Tombol kamera di tengah menu: foto dahulu, lalu isian penjualan (SPG) atau bukti visit (PIC) terbuka dengan foto yang sudah terisi. */
+  const CAMT = { jual: 'Foto penjualan', visit: 'Foto bukti visit' };
+  function quickCam(id, start) {
+    const d = start || draftOf(id); d.id = id;
+    openCam(CAMT[id], V.stampInfo(stampField(d, 'foto'), d), (file, at, gps) => { const x = drafts[id] = start || drafts[id] || d; putStamp(x, 'foto', file, at, gps).then(() => { if (location.hash === '#/forms/' + id) return redraw(); go('/forms/' + id); }, () => {}); });
   }
 
   /* ---------- modal data ---------- */
@@ -255,7 +256,7 @@
         ${logo ? '<img class="logo" src="media/' + (document.documentElement.dataset.theme === 'light' ? 'logo' : 'logo-white') + '.png" alt="MAZE MAZE">' : ''}<h1${back ? '' : ' class="top"'}>${esc(title)}</h1>${actions}
         ${back ? '' : `${V.bell()}<a class="ib" href="#/search" aria-label="Cari">${icon('search')}</a><button type="button" class="ib" data-act="pop" data-k="me" aria-haspopup="true" aria-expanded="false" aria-label="Menu akun">${face(user, 'ava')}</button>`}</header>
       <main id="main" tabindex="-1" class="${plain ? 'plain' : ''}${full ? ' full' : ''}">${me.id !== user.id ? `<div class="banner">${icon('eye')}<span>Melihat sebagai ${esc(user.name)} (${esc(C.ROLES[role].label)})</span><button type="button" data-act="stopview">Selesai</button></div>` : ''}${body}</main>
-      <nav class="nav" aria-label="Menu utama">${nav.map((p, i) => (i === 2 && V.onDuty() ? `<button type="button" class="slim camb" data-act="quicksale" aria-label="Foto dan catat penjualan"><span>${icon('camera')}</span>Kamera</button>` : link(p, 'slim'))).join('')}<a class="slim" href="#/menu"${!inNav ? ' aria-current="page"' : ''}><span>${icon('menu')}</span>Menu</a>${groups}</nav>${plain ? '' : balloon()}`;
+      <nav class="nav" aria-label="Menu utama">${nav.map((p, i) => (i === 2 && V.camMode() ? `<button type="button" class="slim camb ${V.camMode()}" data-act="quickcam" data-form="${V.camMode()}" aria-label="${V.camMode() === 'visit' ? 'Foto bukti visit' : 'Foto dan catat penjualan'}"><span>${icon('camera')}</span>${V.camMode() === 'visit' ? 'Visit' : 'Kamera'}</button>` : link(p, 'slim'))).join('')}<a class="slim" href="#/menu"${!inNav ? ' aria-current="page"' : ''}><span>${icon('menu')}</span>Menu</a>${groups}</nav>${plain ? '' : balloon()}`;
     $('.nav').scrollTop = navY; lift();
   }
   /* Balon mendesak: hanya untuk Benny, Andreas, dan Head Office, dan hanya selama ada yang belum mereka setujui. */
@@ -607,7 +608,7 @@
     const lead = user.role === 'spg' ? of('pic')[0] : null;
     shell({ title: 'MAZE MAZE Marketing', logo: true, active: 'home', body: `
       ${pages.includes('news') ? N.ticker() : ''}
-      <section class="hero${user.role === 'spg' ? '' : ' low'}"><p class="hi">${hi}</p><h2>${esc(C.titleCase(user.name))}</h2><p>${esc(C.teamOf(user) || C.ROLES[user.role].label)} · ${esc(areaText(user.area) || 'National')} · ${esc(fmt(today(), { weekday: 'long', day: 'numeric', month: 'long' }))}</p></section>
+      <section class="hero${user.role === 'spg' ? '' : ' low'}">${user.photo ? `<img class="hbg" src="${esc(user.photo)}" alt="">` : ''}<div class="hgl">${face(user, 'hph')}<div class="htx"><p class="hi">${hi}</p><h2>${esc(C.titleCase(user.name))}</h2><p>${esc(C.teamOf(user) || C.ROLES[user.role].label)} · ${esc(areaText(user.area) || 'National')} · ${esc(fmt(today(), { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div></div></section>
       ${pages.includes('news') ? N.home() : ''}
       ${H.top}
       <nav class="quick" aria-label="Pintasan">${quick.map(([to, ic, l]) => `<a href="#/${to}"><span>${icon(ic)}</span>${esc(l)}</a>`).join('')}</nav>
@@ -891,7 +892,7 @@
     const desc = `${f.help ? ` aria-describedby="${id}-h"` : ''}${e ? ' aria-invalid="true"' : ''}`;
     const help = f.help ? `<p class="help" id="${id}-h">${esc(f.help)}</p>` : '', err = `<p class="err" role="alert"${e ? '' : ' hidden'}>${esc(e || '')}</p>`;
     const input = (type, more = '') => `<input class="inp" id="${id}" data-f="${f.k}" type="${type}" value="${esc(x || '')}"${desc} ${more}>`;
-    const wrap = (html, multi) => (multi ? `<fieldset class="fld${e ? ' bad' : ''}" data-w="${f.k}"><legend>${esc(f.label)}${req}</legend>${help}${html}${err}</fieldset>` : `<div class="fld${e ? ' bad' : ''}" data-w="${f.k}"><label for="${id}">${esc(f.label)}${req}</label>${help}${html}${err}</div>`);
+    const wrap = (html, multi) => (multi ? `<fieldset class="fld${e ? ' bad' : ''}${f.compact ? ' cmp' : ''}" data-w="${f.k}"><legend>${esc(f.label)}${req}</legend>${help}${html}${err}</fieldset>` : `<div class="fld${e ? ' bad' : ''}" data-w="${f.k}"><label for="${id}">${esc(f.label)}${req}</label>${help}${html}${err}</div>`);
     const opts = f.opts ? C.optsOf(f, c, d.v) : [], special = f.who === 'spg' ? spgField(f, d, opts, id, desc) : V.fieldHtml(f, d, c, id, desc);
     if (special) return wrap(special, f.who ? f.type === 'multi' : f.type !== 'outlet');
     switch (f.type) {
@@ -904,9 +905,9 @@
       case 'number': case 'digits': return wrap(input('text', 'inputmode="numeric" autocomplete="off"'));
       case 'file': { const fs = [].concat(x || []);
         /* Foto bercap: tombolnya membuka kamera di dalam aplikasi. Input file tetap ada sebagai cadangan. */
-        if (f.stamp) return wrap(`${fs[0] ? `<div class="stamped"><img src="${thumb(fs[0])}" alt="Foto dengan nama, jam, tanggal, dan outlet"></div>${fs[0].gps ? `<p class="gpsf" id="gps-${f.k}" role="status">${V.gpsForm(fs[0])}</p>` : ''}` : ''}<button type="button" class="${fs[0] ? 'btn' : 'btn o cams'} full" data-act="cam" data-k="${f.k}"${desc} style="margin-top:8px">${icon('camera')}${fs[0] ? 'Foto ulang' : 'Ambil foto'}</button><input class="sr" id="${id}" type="file" data-file="${f.k}" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">`, true);
+        if (f.stamp) return wrap(`${fs[0] ? `<div class="stamped"><img src="${fs[0].old ? esc(fs[0].src) : thumb(fs[0])}" alt="Foto dengan nama, jam, tanggal, dan outlet"></div>${fs[0].gps ? `<p class="gpsf" id="gps-${f.k}" role="status">${V.gpsForm(fs[0])}</p>` : ''}` : ''}<button type="button" class="${fs[0] ? 'btn' : 'btn o cams'} full" data-act="cam" data-k="${f.k}"${desc} style="margin-top:8px">${icon('camera')}${fs[0] ? 'Foto ulang' : 'Ambil foto'}</button><input class="sr" id="${id}" type="file" data-file="${f.k}" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">`, true);
         const im = fs[0] && /^image\//.test(fs[0].type); return wrap(`<label class="pick">${im ? `<img src="${thumb(fs[0])}" alt="">` : icon(fs.length ? 'file-text' : f.stamp ? 'camera' : 'image')}<span class="g">${fs.length ? esc(fs.map(y => y.name).join(', ')) : f.stamp ? 'Ambil foto' : f.hint ? 'Unggah file' : 'Pilih foto atau ambil dari kamera'}<small>${fs.length ? 'Ketuk untuk mengganti' : f.hint ? f.hint : f.accept ? 'JPEG atau PNG' : f.accept === '' ? 'Boleh lebih dari satu file' : f.stamp ? 'Watermark ditambahkan otomatis' : 'Satu gambar'}</small></span><input class="sr" id="${id}" type="file" data-file="${f.k}"${f.accept === '' ? '' : ` accept="${f.accept || 'image/*'}"`}${f.multiple ? ' multiple' : ''}${f.stamp ? ' capture="environment"' : ''}${desc}></label>`); }
-      default: return wrap(input(f.type === 'text' ? 'text' : f.type, `${f.auto && !user ? `autocomplete="${f.auto}"` : 'autocomplete="off"'}${f.type === 'email' ? ' autocapitalize="none"' : ''}`) + (f.suggest ? `<div class="chips wrap" style="margin-top:10px">${f.suggest.map(o => `<button type="button" class="chip" data-act="sug" data-k="${f.k}" data-v="${esc(o)}" aria-pressed="${String(x || '').split(/,\s*/).includes(o)}">${esc(o)}</button>`).join('')}</div>` : ''));
+      default: return wrap(input(f.type === 'text' ? 'text' : f.type, `${f.max ? `maxlength="${f.max}" ` : ''}${f.auto && !user ? `autocomplete="${f.auto}"` : 'autocomplete="off"'}${f.type === 'email' ? ' autocapitalize="none"' : ''}`) + (f.suggest ? `<div class="chips wrap" style="margin-top:10px">${f.suggest.map(o => `<button type="button" class="chip" data-act="sug" data-k="${f.k}" data-v="${esc(o)}" aria-pressed="${String(x || '').split(/,\s*/).includes(o)}">${esc(o)}</button>`).join('')}</div>` : ''));
     }
   }
   /* Pilihan SPG: foto, nama, dan kotanya, dengan pencarian. */
@@ -1074,7 +1075,7 @@
 
   /* ---------- aksi ---------- */
   const ACT = {
-    cam(el) { camField(current(), el.dataset.k); }, snap, flipcam() { store.set('camface', store.get('camface', 'environment') === 'user' ? 'environment' : 'user'); startCam(); }, quicksale() { const p = location.hash === '#/forms/jual' ? null : pendingForm(); if (p) return askLeave(p, quickSale); quickSale(); },
+    cam(el) { camField(current(), el.dataset.k); }, snap, flipcam() { store.set('camface', store.get('camface', 'environment') === 'user' ? 'environment' : 'user'); startCam(); }, quickcam(el) { const id = el.dataset.form, p = location.hash === '#/forms/' + id ? null : pendingForm(); if (p) return askLeave(p, () => quickCam(id)); quickCam(id); },
     back(el) { if (pos > 0) history.back(); else swap(el.dataset.to); },
     close: () => closeDialog(),
     leave() { const f = leaving; leaving = null; closeDialog(f); },
@@ -1197,6 +1198,7 @@
   });
   document.addEventListener('change', e => {
     const el = e.target;
+    if (el.id === 'f-tempat' && location.hash === '#/forms/visit') V.restamp(current());
     if (el.id === 'camfile') { if (el.files[0]) camDone(el.files[0], new Date()); return; }
     if (el.dataset.ava) { avaFor = el.dataset.ava; if (el.files[0] && (user.role === 'admin' || (user.role === 'spg' && avaFor === norm(user.email)))) pickAvatar(el.files[0]); el.value = ''; return; }
     if (el.dataset.sort) { uiOf(el.dataset.sort).group = el.value; $('#results').innerHTML = results(el.dataset.sort); return; }

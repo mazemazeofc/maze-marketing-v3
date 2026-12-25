@@ -1114,3 +1114,27 @@ main:has(~.loon){padding-bottom:calc(var(--nav) + var(--safe-b) + 108px)}
 .meet{position:relative}.meet .all::after{content:"";position:absolute;inset:0;border-radius:inherit}
 .gps.no{flex-wrap:nowrap;align-items:flex-start}.gps.no .i{margin-top:2px}
 @media(min-width:1100px){.nav button.camb.slim{height:52px}}
+
+/* Bukti Visit PIC */
+.vph{font-size:14px;font-weight:700;color:var(--ink-2);margin:16px 0 8px}
+.vpl{display:flex;align-items:center;gap:12px;width:100%;padding:13px 14px;margin-top:8px;border-radius:18px;background:var(--surface);border:1.5px solid var(--edge);text-align:left;font:inherit;color:var(--ink)}
+.vpl .ico{display:grid;place-items:center;flex:none;color:var(--accent)}.vpl .g{flex:1;min-width:0}.vpl b{display:block}.vpl small{display:block;color:var(--ink-2);font-size:13.5px;line-height:1.4}.vpl>.i{flex:none;color:var(--accent)}
+.vpl[aria-pressed=true]{border-color:var(--accent);background:var(--accent-bg)}
+.fld.cmp:has(.stamped){display:grid;grid-template-columns:112px minmax(0,1fr);column-gap:14px;align-items:center}.cmp legend{grid-column:1/-1}.cmp .stamped{grid-row:1/3;border-radius:14px}
+.jluar{display:flex;align-items:center;gap:7px;margin-top:12px;font-size:14px;color:var(--ink-2)}.jluar .i{width:17px;height:17px}
+.jcard>.gps{margin-top:8px}.jcard .btns .btn{white-space:nowrap}
+.wab{background:#005c4b;color:#e9edef;border-radius:16px;padding:6px;margin-top:14px;max-width:320px}.wab img{width:100%;border-radius:12px;display:block}.wab p{padding:8px 6px 4px;font-size:14.5px;line-height:1.45;overflow-wrap:anywhere}
+@media(min-width:1100px){.nav .camb.visit{display:none}}
+@media(max-width:699px){.nav:has(.camb){z-index:41}}
+.sh-f [data-act=jwa2]{flex:1 0 auto;white-space:nowrap;padding:0 16px}
+
+/* Cover Beranda di HP: foto profil akun, diburamkan lembut, dengan panel kaca di atasnya. Tablet dan desktop tetap memakai gambar kampanye. */
+.hbg,.hph{display:none}
+@media(max-width:699px){
+  .hero:is(.hero){min-height:0;padding:12px;justify-content:center;background:linear-gradient(135deg,#7d2140,#33203f 60%,#1b2742)}
+  .hero::after{background:rgba(11,10,15,.22)}
+  .hbg{display:block;position:absolute;inset:-28px;width:calc(100% + 56px);height:calc(100% + 56px);max-width:none;object-fit:cover;object-position:50% 25%;filter:blur(14px) saturate(1.25);z-index:-2}
+  .hgl{display:flex;align-items:center;gap:15px;padding:14px;border-radius:20px;background:rgba(20,16,28,.42);border:1px solid rgba(255,255,255,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.2);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+  .hph{display:block;width:88px;height:104px;flex:none;border-radius:16px;object-fit:cover;object-position:50% 15%;border:1.5px solid rgba(255,255,255,.4)}.hph.t{display:grid;place-items:center;background:rgba(255,255,255,.16);color:#fff;font-size:36px;font-weight:800}
+  .htx{min-width:0;flex:1}.hero .htx h2{font-size:38px;overflow-wrap:anywhere}.hero .htx p{font-size:13.5px;line-height:1.4;opacity:1}
+}
