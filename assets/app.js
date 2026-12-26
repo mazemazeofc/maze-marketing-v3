@@ -13,6 +13,9 @@
      Hanya kunci teracak yang ada di file. Ini penghalang untuk simulasi, bukan pengaman data; login asli diperiksa server. */
   const SHARE = window.MAZE_SHARE || null;
   let adminOpen = !SHARE;
+  /* Khusus prototype: di menu profil Admin Utama, "Daftar PIC" diganti "Lihat Sebagai".
+     Saat publish sungguhan ubah menjadi false, maka Admin Utama kembali mendapat "Daftar PIC". */
+  const PROTOTYPE = true;
 
   /* ---------- penyimpanan di perangkat ---------- */
   const store = {
@@ -41,7 +44,7 @@
   const drafts = {};   /* isi form yang sedang dikerjakan, hanya di memori */
   const scrolls = {};
 
-  function signIn(u) { me = u; user = u; store.set('session', u.id); N.beat(); refresh(); }
+  function signIn(u) { me = u; user = u; store.set('session', u.id); store.del('viewas'); N.beat(); refresh(); }
   function refresh() {
     const users = allUsers();
     if (me) me = users.find(u => u.id === me.id && u.active) || null;
@@ -255,7 +258,7 @@
     app.innerHTML = `<header class="bar">${back ? `<button type="button" class="ib" data-act="back" data-to="${esc(back)}" aria-label="Kembali">${icon('arrow-left')}</button>` : ''}
         ${logo ? '<img class="logo" src="media/' + (document.documentElement.dataset.theme === 'light' ? 'logo' : 'logo-white') + '.png" alt="MAZE MAZE">' : ''}<h1${back ? '' : ' class="top"'}>${esc(title)}</h1>${actions}
         ${back ? '' : `${V.bell()}<a class="ib" href="#/search" aria-label="Cari">${icon('search')}</a><button type="button" class="ib" data-act="pop" data-k="me" aria-haspopup="true" aria-expanded="false" aria-label="Menu akun">${face(user, 'ava')}</button>`}</header>
-      <main id="main" tabindex="-1" class="${plain ? 'plain' : ''}${full ? ' full' : ''}">${me.id !== user.id ? `<div class="banner">${icon('eye')}<span>Melihat sebagai ${esc(user.name)} (${esc(C.ROLES[role].label)})</span><button type="button" data-act="stopview">Selesai</button></div>` : ''}${body}</main>
+      <main id="main" tabindex="-1" class="${plain ? 'plain' : ''}${full ? ' full' : ''}">${me.id !== user.id ? `<div class="banner">${icon('eye')}<span>Melihat sebagai ${esc(user.name)} (${esc(groupOf(user))})</span><button type="button" data-act="stopview">Kembali</button></div>` : ''}${body}</main>
       <nav class="nav" aria-label="Menu utama">${nav.map((p, i) => (i === 2 && V.camMode() ? `<button type="button" class="slim camb ${V.camMode()}" data-act="quickcam" data-form="${V.camMode()}" aria-label="${V.camMode() === 'visit' ? 'Foto bukti visit' : 'Foto dan catat penjualan'}"><span>${icon('camera')}</span>${V.camMode() === 'visit' ? 'Visit' : 'Kamera'}</button>` : link(p, 'slim'))).join('')}<a class="slim" href="#/menu"${!inNav ? ' aria-current="page"' : ''}><span>${icon('menu')}</span>Menu</a>${groups}</nav>${plain ? '' : balloon()}`;
     $('.nav').scrollTop = navY; lift();
   }
@@ -267,8 +270,10 @@
   /* Daftar yang turun dari ikon notifikasi dan foto profil di header. */
   function popMenu() {
     const item = (attr, ic, t, tag = 'button') => `<${tag} class="mi" ${tag === 'button' ? 'type="button" ' : ''}${attr}>${icon(ic)}${t}</${tag}>`;
+    const swap = PROTOTYPE && me.role === 'admin', away = me.id !== user.id, pics = item('data-act="piclist"', 'users', 'Daftar PIC');
+    const first = !swap ? pics : away ? item('data-act="stopview"', 'arrow-left', 'Kembali ke Admin Utama') + item('data-act="viewlist"', 'eye', 'Lihat Sebagai') + pics : item('data-act="viewlist"', 'eye', 'Lihat Sebagai');
     return `<div class="pop-me">${face(user, 'av')}<span class="g"><b>${esc(C.titleCase(user.name))}</b><small>${esc([C.ROLES[user.role].label, C.teamOf(user)].filter(Boolean).join(' · '))}</small></span></div>
-      ${item('data-act="piclist"', 'users', 'Daftar PIC')}${item('href="#/setting"', 'settings', 'Setting', 'a')}${item('data-act="logout"', 'log-out', 'Log Out')}`;
+      ${first}${item('href="#/setting"', 'settings', 'Setting', 'a')}${item('data-act="logout"', 'log-out', 'Log Out')}`;
   }
   function closePop(focus) { const m = $('.pop'); if (!m) return; m.remove(); const b = $('[data-act="pop"][aria-expanded="true"]'); if (b) { b.setAttribute('aria-expanded', 'false'); if (focus) b.focus(); } }
   function togglePop(el) {
@@ -276,6 +281,18 @@
     const m = document.createElement('div'), k = el.dataset.k; m.className = 'pop ' + k; m.setAttribute('role', 'group'); m.setAttribute('aria-label', k === 'me' ? 'Menu akun' : 'Notifikasi'); m.innerHTML = k === 'me' ? popMenu() : V.notifList();
     el.after(m); el.setAttribute('aria-expanded', 'true');
   }
+  /* Lihat Sebagai: Admin Utama memilih akun, lalu aplikasi tampil persis seperti untuk akun itu. */
+  function viewRows(q = '') {
+    const us = allUsers().filter(u => u.active && u.id !== me.id && norm(q).split(' ').every(w => norm([u.name, groupOf(u), ...u.area].join(' ')).includes(w)));
+    const row = u => `<button type="button" class="row" data-act="viewas" data-id="${esc(u.id)}"${u.id === user.id ? ' aria-current="true"' : ''}>${face(u, 'ph')}<span class="g"><b>${esc(C.titleCase(u.name))}</b><small>${esc(areaText(u.area))}</small></span>${u.id === user.id ? '<span class="tag">Sedang dilihat</span>' : icon('chevron-right')}</button>`;
+    return ['Manager', 'Finance', 'Logistik', 'Nasional', 'PIC Area', 'SPG', 'Admin Utama'].map(g => [g, us.filter(u => groupOf(u) === g)]).filter(([, a]) => a.length).map(([g, a]) => `<h3>${g}</h3>${a.map(row).join('')}`).join('') || '<p class="muted">Tidak ada akun yang cocok.</p>';
+  }
+  function sheetView() {
+    openSheet('Lihat Sebagai', `<label class="search sticky">${icon('search')}<span class="sr">Cari akun</span><input type="search" id="vq" placeholder="Cari nama, area, atau role" autocomplete="off" enterkeyhint="search"></label><div id="vrows">${viewRows()}</div>`,
+      me.id !== user.id ? `<button type="button" class="btn p" data-act="stopview">${icon('arrow-left')}Kembali ke Admin Utama</button>` : '');
+  }
+  /* Akun yang dilihat diingat supaya tidak hilang saat halaman dimuat ulang. */
+  function lookAs(u, to) { user = u; if (u.id === me.id) store.del('viewas'); else store.set('viewas', u.id); clearWork(); refresh(); if (location.hash === '#' + to) render(); else go(to); }
   /* PIC aktif sesuai akses: Nasional dan Admin semua area, PIC areanya sendiri, SPG hanya PIC Leader-nya. */
   function sheetPics() {
     const own = user.role === 'spg' ? of('pic').map(r => r.id) : null;
@@ -1092,7 +1109,7 @@
     eye(el) { const p = $('#pw'), on = p.type === 'password'; p.type = on ? 'text' : 'password'; el.innerHTML = icon(on ? 'eye-off' : 'eye'); el.setAttribute('aria-label', on ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'); },
     forgot: () => openSheet('Lupa kata sandi', '<p>Hubungi Admin Utama untuk membuat kata sandi baru. Anda juga bisa masuk dengan Google memakai email yang sama.</p>', ext('https://wa.me/6281280280147', 'Hubungi via WhatsApp', 'whatsapp', 'p')),
     logout: () => openSheet('Keluar dari aplikasi?', '<p>Isian form yang belum dikirim akan hilang.</p>', '<button type="button" class="btn" data-act="close">Batal</button><button type="button" class="btn p" data-act="logout2">Keluar</button>'),
-    logout2: () => closeDialog(() => { N.signOut(me.id); me = user = null; store.del('session'); if (SHARE) { adminOpen = false; store.del('adminkey'); } clearWork(); refresh(); if (location.hash === '#/login') render(); else hop('/login'); }),
+    logout2: () => closeDialog(() => { N.signOut(me.id); me = user = null; store.del('session'); store.del('viewas'); if (SHARE) { adminOpen = false; store.del('adminkey'); } clearWork(); refresh(); if (location.hash === '#/login') render(); else hop('/login'); }),
     zoom(el) { const all = $$('[data-act="zoom"]', el.closest('.ex') || el.parentElement).map(x => ({ src: $('img', x).currentSrc || x.dataset.src, alt: x.dataset.alt, el: x })); openImages(all, Math.max(0, all.findIndex(x => x.el === el))); },
     zoomin() { if (!panned) zoomTo(scale > 1 ? 1 : 2.1); panned = false; },
     img(el) { gi = (gi + Number(el.dataset.d) + gallery.length) % gallery.length; drawImage(); $(`[data-act="img"][data-d="${el.dataset.d}"]`, lb).focus(); },
@@ -1139,8 +1156,9 @@
     film: () => openSheet('Video Brand Moment', `<div class="film"><iframe title="Video Brand Moment" src="${filmSrc()}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`, ext(FILM_FOLDER, 'Download', 'download') + ext('https://youtu.be/A5SkcJx5lyc', 'YouTube', 'arrow-up-right'), 'wide'),
     lbzoom(el) { const d = Number(el.dataset.d); zoomTo(d ? scale + d : 1); },
     lbto(el) { const to = el.dataset.to; closeDialog(() => go(to)); },
-    stopview() { const p = pendingForm(); if (p) return askLeave(p, () => ACT.stopview()); user = me; clearWork(); refresh(); if (location.hash === '#/admin/users') render(); else go('/admin/users'); },
-    viewas(el) { if (!me || me.role !== 'admin') return; const u = allUsers().find(x => x.id === el.dataset.id); closeDialog(() => { user = u; clearWork(); refresh(); go('/home'); }); },
+    viewlist() { if (me && me.role === 'admin') sheetView(); },
+    stopview() { const p = pendingForm(); if (p) return askLeave(p, () => ACT.stopview()); const f = () => { lookAs(me, '/home'); toast('Kembali sebagai Admin Utama'); }; if (sheet.open) closeDialog(f); else f(); },
+    viewas(el) { if (!me || me.role !== 'admin') return; const u = allUsers().find(x => x.id === el.dataset.id && x.active); if (u) closeDialog(() => lookAs(u, '/home')); },
     user: el => sheetUser(allUsers().find(u => u.id === el.dataset.id)),
     online(el) { const v = el.dataset.v; ui.users.on = v; $('#results').innerHTML = userRows(); $(`[data-act="online"][data-v="${v}"]`).focus({ preventScroll: true }); },
     adduser: () => sheetUser(null),
@@ -1182,6 +1200,7 @@
     const el = e.target;
     if (el.id === 'cropz') return zoomCrop(Number(el.value));
     if (el.id === 'sq') { ui.search.q = el.value; $('#sres').innerHTML = searchHits(el.value); return; }
+    if (el.id === 'vq') { $('#vrows').innerHTML = viewRows(el.value); return; }
     if (el.id === 'spq') { $('#sprows').innerHTML = spgPickRows(); return; }
     if (el.id === 'q') {
       const k = el.dataset.kind;
@@ -1218,7 +1237,7 @@
   function applyTheme() { const t = store.get('theme', 'dark'); document.documentElement.dataset.theme = t; $('meta[name=theme-color]').content = t === 'light' ? '#f3f0ea' : '#0b0a0f'; }
   applyTheme();
   refresh();
-  const begin = () => { const saved = store.get('session', null); if (saved) { me = user = allUsers().find(u => u.id === saved && u.active) || null; refresh(); } N.beat(); render(); };
+  const begin = () => { const saved = store.get('session', null); if (saved) { me = user = allUsers().find(u => u.id === saved && u.active) || null; const v = me && me.role === 'admin' && store.get('viewas', null); if (v) user = allUsers().find(u => u.id === v && u.active) || me; refresh(); } N.beat(); render(); };
   if (SHARE) keyFits(store.get('adminkey', null)).catch(() => false).then(ok => { adminOpen = ok; begin(); }); else begin();
   if ('serviceWorker' in navigator && /^http/.test(location.protocol)) {
     const m = document.createElement('link'); m.rel = 'manifest'; m.href = 'manifest.webmanifest'; document.head.append(m);

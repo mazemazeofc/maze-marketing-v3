@@ -1,5 +1,5 @@
 /* Aktif hanya saat dibuka lewat http(s). Halaman dan data selalu diambil baru; gambar dan font dari cache. */
-const CACHE = 'maze-v3-28';
+const CACHE = 'maze-v3-29';
 /* Bila ada versi lama, halaman yang sedang terbuka dimuat ulang sekali supaya langsung memakai versi baru. */
 let lama = false;
 self.addEventListener('install', () => self.skipWaiting());
